@@ -19,7 +19,6 @@ migrate_working_dir/
 .idea/
 
 # Visual Studio Code
-.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
@@ -73,6 +72,6 @@ migrate_working_dir/
 !**/ios/Runner/Info.plist
 
 # Environment variables
-.env
-.env.*
 !.env.example
+config.bat
+node_modules
