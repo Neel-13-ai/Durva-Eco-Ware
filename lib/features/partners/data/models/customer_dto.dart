@@ -41,24 +41,23 @@ class CustomerDto {
       id: reader.getInt('id', aliases: ['customerId', 'CustomerId', 'Id']),
       customerCode: reader.getString('customerCode', aliases: ['CustomerCode', 'code', 'Code']),
       customerName: reader.getString('customerName', aliases: ['CustomerName', 'name', 'Name']),
-      companyName: reader.getOptionalString('companyName', aliases: ['CompanyName']),
-      contactPerson: reader.getOptionalString('contactPerson', aliases: ['ContactPerson', 'contactName']),
-      phone: reader.getOptionalString('phone', aliases: ['Phone', 'contactNumber', 'ContactNumber', 'mobile']),
-      email: reader.getOptionalString('email', aliases: ['Email']),
-      address: reader.getOptionalString('address', aliases: ['Address']),
-      city: reader.getOptionalString('city', aliases: ['City']),
-      state: reader.getOptionalString('state', aliases: ['State']),
-      zipCode: reader.getOptionalString('zipCode', aliases: ['ZipCode', 'pincode', 'Pincode', 'postalCode']),
-      taxNumber: reader.getOptionalString('taxNumber', aliases: ['TaxNumber', 'gstNumber', 'GstNumber', 'gstin', 'GSTIN']),
-      creditLimit: reader.getDouble('creditLimit', aliases: ['CreditLimit', 'limit', 'Limit']),
-      openingBalance: reader.getDouble('openingBalance', aliases: ['OpeningBalance', 'balance', 'Balance']),
-      isActive: reader.getBool('isActive', aliases: ['IsActive'], defaultValue: true),
+      companyName: reader.getOptionalString('companyName'),
+      contactPerson: reader.getOptionalString('contactPerson', aliases: ['contactName']),
+      phone: reader.getOptionalString('phone', aliases: ['contactNumber', 'mobile', 'phoneNumber']),
+      email: reader.getOptionalString('email', aliases: ['emailId', 'emailAddress']),
+      address: reader.getOptionalString('address', aliases: ['addressLine1', 'street']),
+      city: reader.getOptionalString('city'),
+      state: reader.getOptionalString('state'),
+      zipCode: reader.getOptionalString('zipCode', aliases: ['pincode', 'postalCode']),
+      taxNumber: reader.getOptionalString('taxNumber', aliases: ['gstNumber', 'gstNo', 'gstin', 'gst', 'taxId']),
+      creditLimit: reader.getDouble('creditLimit', aliases: ['limit'], defaultValue: 0.0),
+      openingBalance: reader.getDouble('openingBalance', aliases: ['balance'], defaultValue: 0.0),
+      isActive: reader.getBool('isActive', defaultValue: true),
     );
   }
 
   Map<String, dynamic> toApiJson({bool isUpdate = false}) {
     return {
-      if (isUpdate && id > 0) 'id': id,
       'customerCode': customerCode,
       'customerName': customerName,
       if (companyName != null && companyName!.isNotEmpty) 'companyName': companyName,
@@ -72,6 +71,7 @@ class CustomerDto {
       if (taxNumber != null && taxNumber!.isNotEmpty) 'taxNumber': taxNumber,
       'creditLimit': creditLimit,
       'openingBalance': openingBalance,
+      if (isUpdate) 'isActive': isActive,
     };
   }
 

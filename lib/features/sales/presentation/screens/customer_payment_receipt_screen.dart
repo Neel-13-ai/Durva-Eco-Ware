@@ -1,172 +1,102 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:durvaeco/app/theme/tokens.dart';
 import 'package:durvaeco/features/partners/application/providers/partner_providers.dart';
 import 'package:durvaeco/features/sales/application/sales_providers.dart';
 import 'package:durvaeco/features/sales/data/models/customer_payment_dto.dart';
+import 'package:durvaeco/features/sales/presentation/screens/customer_payment_form_screen.dart';
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
+import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 class CustomerPaymentReceiptScreen extends ConsumerWidget {
-  final int paymentId;
-
   const CustomerPaymentReceiptScreen({super.key, required this.paymentId});
 
-  void _showEditDialog(BuildContext context, WidgetRef ref, CustomerPaymentDto payment) {
-    final receiptCtrl = TextEditingController(text: payment.receiptNumber);
-    final amountCtrl = TextEditingController(text: payment.amount.toStringAsFixed(2));
-    final refCtrl = TextEditingController(text: payment.referenceNo ?? '');
-    final notesCtrl = TextEditingController(text: payment.notes ?? '');
-    DateTime paymentDate = payment.paymentDate;
+  final int paymentId;
 
-    showDialog<void>(
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+
+  Future<void> _openEditForm(
+    BuildContext context,
+    WidgetRef ref,
+    CustomerPaymentDto payment,
+  ) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CustomerPaymentFormScreen(existingPayment: payment),
+      ),
+    );
+    if (saved == true) {
+      ref.invalidate(customerPaymentDetailProvider(paymentId));
+      ref.invalidate(allCustomerPaymentsProvider);
+    }
+  }
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    CustomerPaymentDto payment,
+  ) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Payment Receipt'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: receiptCtrl,
-                decoration: const InputDecoration(labelText: 'Receipt Number *', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: Spacing.sm),
-              TextField(
-                controller: amountCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Amount (₹) *', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: Spacing.sm),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Payment Date'),
-                subtitle: Text('${paymentDate.day}/${paymentDate.month}/${paymentDate.year}'),
-                leading: const Icon(Icons.calendar_today, color: BrandColors.primary),
-                trailing: TextButton(
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: paymentDate,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2030),
-                    );
-                    if (picked != null && ctx.mounted) {
-                      paymentDate = picked;
-                      (ctx as Element).markNeedsBuild();
-                    }
-                  },
-                  child: const Text('Change'),
-                ),
-              ),
-              const SizedBox(height: Spacing.sm),
-              TextField(
-                controller: refCtrl,
-                decoration: const InputDecoration(labelText: 'Bank Reference #', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: Spacing.sm),
-              TextField(
-                controller: notesCtrl,
-                decoration: const InputDecoration(labelText: 'Notes', border: OutlineInputBorder()),
-                maxLines: 2,
-              ),
-            ],
-          ),
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Delete Payment Receipt?'),
+        content: Text(
+          'Receipt "${payment.receiptNumber}" (₹${payment.amount.toStringAsFixed(2)}) '
+          'will be permanently deleted and the linked invoice balance will be updated.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Cancel'),
+          ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: BrandColors.primary, foregroundColor: Colors.white),
-            onPressed: () async {
-              final receipt = receiptCtrl.text.trim();
-              final amount = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-              if (receipt.isEmpty || amount <= 0) return;
-              Navigator.pop(ctx);
-              final messenger = ScaffoldMessenger.of(context);
-              messenger.showSnackBar(const SnackBar(content: Text('Updating payment...')));
-
-              final updated = CustomerPaymentDto(
-                id: payment.id,
-                receiptNumber: receipt,
-                customerId: payment.customerId,
-                saleId: payment.saleId,
-                paymentDate: paymentDate,
-                amount: amount,
-                paymentMethodId: payment.paymentMethodId,
-                referenceNo: refCtrl.text.trim().isEmpty ? null : refCtrl.text.trim(),
-                notes: notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
-              );
-
-              final result = await ref.read(customerPaymentRepositoryProvider).updateCustomerPayment(payment.id, updated);
-              if (!context.mounted) return;
-              result.when(
-                success: (_) {
-                  ref.invalidate(allCustomerPaymentsProvider);
-                  ref.invalidate(salePaymentsProvider(payment.saleId));
-                  ref.invalidate(saleDetailProvider(payment.saleId));
-                  ref.invalidate(customerPaymentDetailProvider(payment.id));
-                  messenger.showSnackBar(const SnackBar(content: Text('Payment updated successfully'), backgroundColor: BrandColors.primary));
-                  ref.invalidate(customerPaymentDetailProvider(payment.id));
-                },
-                failure: (err) => messenger.showSnackBar(SnackBar(content: Text('Failed to update: ${err.message}'), backgroundColor: Colors.red)),
-              );
-            },
-            child: const Text('Save Changes'),
+            style: FilledButton.styleFrom(
+              backgroundColor: SemanticColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            child: const Text('Delete Receipt'),
           ),
         ],
       ),
     );
-  }
 
-  void _showVoidConfirmation(BuildContext context, WidgetRef ref, CustomerPaymentDto payment) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Void Customer Payment?'),
-        content: Text(
-          'Receipt "${payment.receiptNumber}" (₹${payment.amount.toStringAsFixed(2)}) will be voided. The linked invoice outstanding balance will increase by this amount.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              final messenger = ScaffoldMessenger.of(context);
-              messenger.showSnackBar(
-                const SnackBar(content: Text('Voiding payment receipt...')),
-              );
+    if (confirmed != true || !context.mounted) return;
 
-              final result = await ref.read(customerPaymentRepositoryProvider).deleteCustomerPayment(payment.id);
-              result.when(
-                success: (_) {
-                  ref.invalidate(allCustomerPaymentsProvider);
-                  ref.invalidate(salePaymentsProvider(payment.saleId));
-                  ref.invalidate(saleDetailProvider(payment.saleId));
-                  ref.invalidate(customerPaymentDetailProvider(payment.id));
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Payment voided successfully. Invoice balance restored.'),
-                      backgroundColor: BrandColors.primary,
-                    ),
-                  );
-                  if (context.mounted) {
-                    context.pop();
-                  }
-                },
-                failure: (err) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to void payment: ${err.message}'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                },
-              );
-            },
-            child: const Text('Void Payment', style: TextStyle(color: Colors.white)),
+    final result = await ref
+        .read(customerPaymentRepositoryProvider)
+        .deleteCustomerPayment(payment.id);
+    if (!context.mounted) return;
+
+    result.when(
+      success: (_) {
+        ref.invalidate(allCustomerPaymentsProvider);
+        ref.invalidate(salesListProvider);
+        ref.invalidate(salePaymentsProvider(payment.saleId));
+        ref.invalidate(saleDetailProvider(payment.saleId));
+        ref.invalidate(customerPaymentDetailProvider(payment.id));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Payment receipt deleted'),
+            backgroundColor: SemanticColors.success,
           ),
-        ],
-      ),
+        );
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/sales/payments');
+        }
+      },
+      failure: (err) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to delete receipt: ${err.message}'),
+            backgroundColor: SemanticColors.danger,
+          ),
+        );
+      },
     );
   }
 
@@ -174,158 +104,380 @@ class CustomerPaymentReceiptScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final paymentAsync = ref.watch(customerPaymentDetailProvider(paymentId));
     final customers = ref.watch(activeCustomersProvider).valueOrNull;
+    final paymentMethods = ref.watch(activePaymentMethodsProvider).valueOrNull;
+    final sales = ref.watch(salesListProvider).valueOrNull;
+    final payment = paymentAsync.valueOrNull;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Payment Receipt #$paymentId'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: payment?.receiptNumber.isNotEmpty == true
+            ? payment!.receiptNumber
+            : 'Receipt #$paymentId',
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () {
-              final payment = ref.read(customerPaymentDetailProvider(paymentId)).value;
-              if (payment != null) _showEditDialog(context, ref, payment);
-            },
-          ),
+          if (payment != null)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit Receipt',
+              onPressed: () => _openEditForm(context, ref, payment),
+            ),
         ],
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
+      backgroundColor: SemanticColors.background,
       body: RefreshIndicator(
         color: BrandColors.primary,
-        onRefresh: () async => ref.invalidate(customerPaymentDetailProvider(paymentId)),
+        onRefresh: () async =>
+            ref.invalidate(customerPaymentDetailProvider(paymentId)),
         child: paymentAsync.when(
-          data: (payment) {
-            final customerDisplay = (payment.customerName != null && payment.customerName!.isNotEmpty && !payment.customerName!.startsWith('Customer #'))
-                ? payment.customerName!
-                : (customers?.where((c) => c.id == payment.customerId).firstOrNull?.customerName ?? 'Customer #${payment.customerId}');
-
-            return SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(Spacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Receipt Card
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(Spacing.lg),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE8F5E9),
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        child: const Icon(Icons.check_circle_outline, color: Color(0xFF2E7D32), size: 36),
-                      ),
-                      const SizedBox(height: Spacing.sm),
-                      const Text(
-                        'Payment Received',
-                        style: TextStyle(fontSize: 13, color: Color(0xFF64748B), fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '₹${payment.amount.toStringAsFixed(2)}',
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF1E293B),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Receipt: ${payment.receiptNumber}',
-                        style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8), fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: Spacing.md),
-
-              // Details Card
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(Spacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Transaction Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      const Divider(height: 20),
-                      _buildRow('Customer', customerDisplay),
-                      const SizedBox(height: 10),
-                      _buildRow('Linked Invoice', payment.invoiceNumber ?? 'Invoice #${payment.saleId}'),
-                      const SizedBox(height: 10),
-                      _buildRow('Payment Mode', payment.paymentMethodName ?? 'Direct Transfer'),
-                      const SizedBox(height: 10),
-                      _buildRow(
-                        'Payment Date',
-                        '${payment.paymentDate.day}/${payment.paymentDate.month}/${payment.paymentDate.year}',
-                      ),
-                      if (payment.referenceNo != null && payment.referenceNo!.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _buildRow('Bank Reference #', payment.referenceNo!),
-                      ],
-                      if (payment.notes != null && payment.notes!.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _buildRow('Notes', payment.notes!),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: Spacing.lg),
-
-              // Void Action Button
-              OutlinedButton.icon(
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
-                label: const Text('Void / Reverse Payment Receipt', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Colors.red),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-                ),
-                onPressed: () => _showVoidConfirmation(context, ref, payment),
-              ),
-            ],
-          ),
-        );
-      },
-      loading: () => const Center(child: CircularProgressIndicator(color: BrandColors.primary)),
+          loading: () => const _ReceiptShimmer(),
           error: (err, _) => ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               SizedBox(
-                height: MediaQuery.of(context).size.height * 0.4,
-                child: Center(child: Text('Error loading receipt: $err')),
+                height: MediaQuery.of(context).size.height * 0.5,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(Spacing.lg),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          size: 48,
+                          color: SemanticColors.danger,
+                        ),
+                        const SizedBox(height: Spacing.sm),
+                        const Text(
+                          'Failed to load payment receipt',
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w600,
+                            color: SemanticColors.text,
+                          ),
+                        ),
+                        const SizedBox(height: Spacing.xs),
+                        Text(
+                          '$err',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: SemanticColors.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: Spacing.md),
+                        FilledButton.icon(
+                          onPressed: () => ref.invalidate(
+                              customerPaymentDetailProvider(paymentId)),
+                          icon: const Icon(Icons.refresh, size: 18),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          data: (p) {
+            final customerDisplay = (p.customerName != null &&
+                    p.customerName!.isNotEmpty &&
+                    !p.customerName!.startsWith('Customer #'))
+                ? p.customerName!
+                : (customers
+                        ?.where((c) => c.id == p.customerId)
+                        .firstOrNull
+                        ?.customerName ??
+                    'Customer #${p.customerId}');
+            final invoiceDisplay = (p.invoiceNumber != null &&
+                    p.invoiceNumber!.isNotEmpty)
+                ? p.invoiceNumber!
+                : (sales
+                        ?.where((s) => s.id == p.saleId)
+                        .firstOrNull
+                        ?.invoiceNumber ??
+                    'Invoice #${p.saleId}');
+            final methodDisplay = (p.paymentMethodName != null &&
+                    p.paymentMethodName!.isNotEmpty)
+                ? p.paymentMethodName!
+                : (paymentMethods
+                        ?.where((m) => m.id == p.paymentMethodId)
+                        .firstOrNull
+                        ?.methodName ??
+                    'Payment Method #${p.paymentMethodId}');
+
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(
+                Spacing.md,
+                Spacing.md,
+                Spacing.md,
+                Spacing.lg,
+              ),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(Spacing.lg),
+                  decoration: BoxDecoration(
+                    color: SemanticColors.surface,
+                    borderRadius: BorderRadius.circular(Radii.md),
+                    border: Border.all(color: SemanticColors.border),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 54,
+                        height: 54,
+                        decoration: BoxDecoration(
+                          color: SemanticColors.success.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Icon(
+                          Icons.check_circle_outline,
+                          color: SemanticColors.success,
+                          size: 32,
+                        ),
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                      const Text(
+                        'Payment Received',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: SemanticColors.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '₹${p.amount.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                          color: SemanticColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Receipt: ${p.receiptNumber}',
+                        style: const TextStyle(
+                          fontSize: FontSizes.caption,
+                          color: SemanticColors.textMuted,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Spacing.md),
+                Container(
+                  padding: const EdgeInsets.all(Spacing.md),
+                  decoration: BoxDecoration(
+                    color: SemanticColors.surface,
+                    borderRadius: BorderRadius.circular(Radii.md),
+                    border: Border.all(color: SemanticColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.receipt_outlined,
+                            size: 18,
+                            color: BrandColors.primary,
+                          ),
+                          SizedBox(width: Spacing.xs),
+                          Text(
+                            'Transaction Details',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: SemanticColors.text,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                      const Divider(height: 1, color: SemanticColors.border),
+                      const SizedBox(height: Spacing.sm),
+                      _DetailRow(
+                        icon: Icons.person_outline,
+                        label: 'Customer',
+                        value: customerDisplay,
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                      _DetailRow(
+                        icon: Icons.inventory_2_outlined,
+                        label: 'Linked Invoice',
+                        value: invoiceDisplay,
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                      _DetailRow(
+                        icon: Icons.payments_outlined,
+                        label: 'Payment Mode',
+                        value: methodDisplay,
+                      ),
+                      const SizedBox(height: Spacing.sm),
+                      _DetailRow(
+                        icon: Icons.calendar_today_outlined,
+                        label: 'Payment Date',
+                        value: _formatDate(p.paymentDate),
+                      ),
+                      if (p.referenceNo != null &&
+                          p.referenceNo!.trim().isNotEmpty) ...[
+                        const SizedBox(height: Spacing.sm),
+                        _DetailRow(
+                          icon: Icons.confirmation_number_outlined,
+                          label: 'Bank Reference #',
+                          value: p.referenceNo!.trim(),
+                        ),
+                      ],
+                      if (p.notes != null && p.notes!.trim().isNotEmpty) ...[
+                        const SizedBox(height: Spacing.sm),
+                        _DetailRow(
+                          icon: Icons.notes_outlined,
+                          label: 'Notes',
+                          value: p.notes!.trim(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+      bottomNavigationBar: payment == null
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(
+                  Spacing.md,
+                  Spacing.sm,
+                  Spacing.md,
+                  Spacing.md,
+                ),
+                decoration: const BoxDecoration(
+                  color: SemanticColors.surface,
+                  border: Border(top: BorderSide(color: SemanticColors.border)),
+                ),
+                child: SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    label: const Text(
+                      'Delete Receipt',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: SemanticColors.danger,
+                      side: const BorderSide(color: SemanticColors.danger),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Radii.md),
+                      ),
+                    ),
+                    onPressed: () => _confirmDelete(context, ref, payment),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 16, color: SemanticColors.textMuted),
+        ),
+        const SizedBox(width: Spacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: SemanticColors.textMuted,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: SemanticColors.text,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ),
         ),
-      ),
+      ],
     );
   }
+}
 
-  Widget _buildRow(String label, String value) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+class _ReceiptShimmer extends StatelessWidget {
+  const _ReceiptShimmer();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(Spacing.md),
       children: [
-        Text(label, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
-        Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+        Container(
+          padding: const EdgeInsets.all(Spacing.lg),
+          decoration: BoxDecoration(
+            color: SemanticColors.surface,
+            borderRadius: BorderRadius.circular(Radii.md),
+            border: Border.all(color: SemanticColors.border),
+          ),
+          child: const Column(
+            children: [
+              ShimmerBox(width: 54, height: 54),
+              SizedBox(height: Spacing.sm),
+              ShimmerBox(width: 120, height: 14),
+              SizedBox(height: Spacing.xs),
+              ShimmerBox(width: 160, height: 28),
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.md),
+        Container(
+          padding: const EdgeInsets.all(Spacing.md),
+          decoration: BoxDecoration(
+            color: SemanticColors.surface,
+            borderRadius: BorderRadius.circular(Radii.md),
+            border: Border.all(color: SemanticColors.border),
+          ),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ShimmerBox(width: 140, height: 16),
+              SizedBox(height: Spacing.md),
+              ShimmerBox(width: double.infinity, height: 14),
+              SizedBox(height: Spacing.sm),
+              ShimmerBox(width: 220, height: 14),
+            ],
+          ),
+        ),
       ],
     );
   }

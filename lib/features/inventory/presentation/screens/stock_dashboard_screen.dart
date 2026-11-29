@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,11 +42,8 @@ class _StockDashboardScreenState extends ConsumerState<StockDashboardScreen> {
     final warehousesAsync = ref.watch(activeWarehousesProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Inventory & Stock', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: 'Inventory & Stock',
         actions: [
           IconButton(
             icon: const Icon(Icons.history_outlined),

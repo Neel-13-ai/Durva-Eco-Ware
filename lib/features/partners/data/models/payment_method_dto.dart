@@ -23,11 +23,19 @@ class PaymentMethodDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      'methodName': methodName,
+      if (isUpdate) 'isActive': isActive,
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       if (id > 0) 'id': id,
       'methodName': methodName,
-      if (id > 0) 'isActive': isActive,
+      if (description != null) 'description': description,
+      'isActive': isActive,
     };
   }
 

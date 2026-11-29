@@ -68,13 +68,9 @@ abstract class ApiEndpoints {
   static const String expenseCategories = '/api/expense-categories';
   static const String expenses = '/api/expenses';
 
-  // Dashboard, Notifications & Reports (Epic #12)
+  // Dashboard & Notifications (Epic #12)
   static const String notifications = '/api/notifications';
   static const String dashboardSummary = '/api/dashboard/summary';
-  static const String stockSummaryReport = '/api/reports/stock-summary';
-  static const String productionSummaryReport = '/api/reports/production-summary';
-  static const String salesSummaryReport = '/api/reports/sales-summary';
-  static const String wasteSummaryReport = '/api/reports/waste-summary';
 
   /// Helper to build Swagger-compliant update route: POST /api/{resource}/update/{id}
   static String update(String endpoint, Object id) =>

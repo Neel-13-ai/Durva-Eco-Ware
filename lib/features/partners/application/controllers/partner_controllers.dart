@@ -23,6 +23,9 @@ class SupplierFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(suppliersListProvider);
         _ref.invalidate(activeSuppliersProvider);
+        if (supplier.id > 0) {
+          _ref.invalidate(supplierDetailProvider(supplier.id));
+        }
         return true;
       },
       failure: (f) {
@@ -41,6 +44,7 @@ class SupplierFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(suppliersListProvider);
         _ref.invalidate(activeSuppliersProvider);
+        _ref.invalidate(supplierDetailProvider(id));
         return true;
       },
       failure: (f) {
@@ -73,6 +77,9 @@ class CustomerFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(customersListProvider);
         _ref.invalidate(activeCustomersProvider);
+        if (customer.id > 0) {
+          _ref.invalidate(customerDetailProvider(customer.id));
+        }
         return true;
       },
       failure: (f) {
@@ -91,6 +98,7 @@ class CustomerFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(customersListProvider);
         _ref.invalidate(activeCustomersProvider);
+        _ref.invalidate(customerDetailProvider(id));
         return true;
       },
       failure: (f) {
@@ -123,6 +131,9 @@ class TransporterFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(transportersListProvider);
         _ref.invalidate(activeTransportersProvider);
+        if (transporter.id > 0) {
+          _ref.invalidate(transporterDetailProvider(transporter.id));
+        }
         return true;
       },
       failure: (f) {
@@ -141,6 +152,7 @@ class TransporterFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(transportersListProvider);
         _ref.invalidate(activeTransportersProvider);
+        _ref.invalidate(transporterDetailProvider(id));
         return true;
       },
       failure: (f) {
@@ -172,6 +184,9 @@ class VehicleFormController extends StateNotifier<AsyncValue<void>> {
       success: (_) {
         state = const AsyncValue.data(null);
         _ref.invalidate(vehiclesListProvider);
+        if (vehicle.id > 0) {
+          _ref.invalidate(vehicleDetailProvider(vehicle.id));
+        }
         return true;
       },
       failure: (f) {
@@ -189,6 +204,7 @@ class VehicleFormController extends StateNotifier<AsyncValue<void>> {
       success: (_) {
         state = const AsyncValue.data(null);
         _ref.invalidate(vehiclesListProvider);
+        _ref.invalidate(vehicleDetailProvider(id));
         return true;
       },
       failure: (f) {
@@ -221,6 +237,9 @@ class PaymentMethodFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(paymentMethodsListProvider);
         _ref.invalidate(activePaymentMethodsProvider);
+        if (method.id > 0) {
+          _ref.invalidate(paymentMethodDetailProvider(method.id));
+        }
         return true;
       },
       failure: (f) {
@@ -239,6 +258,7 @@ class PaymentMethodFormController extends StateNotifier<AsyncValue<void>> {
         state = const AsyncValue.data(null);
         _ref.invalidate(paymentMethodsListProvider);
         _ref.invalidate(activePaymentMethodsProvider);
+        _ref.invalidate(paymentMethodDetailProvider(id));
         return true;
       },
       failure: (f) {

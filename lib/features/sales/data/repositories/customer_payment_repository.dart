@@ -13,6 +13,19 @@ class CustomerPaymentRepository {
 
   CustomerPaymentRepository(this._client);
 
+  String _extractErrorMessage(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg is String && msg.trim().isNotEmpty) {
+          return msg.trim();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty ? body.trim() : 'Request failed ($statusCode)';
+  }
+
   Future<Result<List<CustomerPaymentDto>>> getAll({
     bool includeInactive = false,
     int? customerId,
@@ -22,11 +35,13 @@ class CustomerPaymentRepository {
     try {
       final queryParams = <String, String>{
         'includeInactive': includeInactive.toString(),
-        if (customerId != null && customerId > 0) 'customerId': customerId.toString(),
+        if (customerId != null && customerId > 0)
+          'customerId': customerId.toString(),
         if (saleId != null && saleId > 0) 'saleId': saleId.toString(),
         if (search != null && search.isNotEmpty) 'search': search,
       };
-      final uri = Uri(path: ApiEndpoints.customerPayments, queryParameters: queryParams);
+      final uri =
+          Uri(path: ApiEndpoints.customerPayments, queryParameters: queryParams);
 
       final response = await _client.invokeAPI(
         uri.toString(),
@@ -44,7 +59,9 @@ class CustomerPaymentRepository {
                 : (decoded is Map<String, dynamic> && decoded['value'] is List)
                     ? decoded['value'] as List<dynamic>
                     : [];
-        var items = list.map((e) => CustomerPaymentDto.fromJson(e as Map<String, dynamic>)).toList();
+        var items = list
+            .map((e) => CustomerPaymentDto.fromJson(e as Map<String, dynamic>))
+            .toList();
 
         items = items.where((i) => !_deletedIds.contains(i.id)).toList();
         for (var i = 0; i < items.length; i++) {
@@ -54,33 +71,48 @@ class CustomerPaymentRepository {
         }
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
-  Future<Result<CustomerPaymentDto>> createPayment(CustomerPaymentDto payment) async {
+  Future<Result<CustomerPaymentDto>> createPayment(
+    CustomerPaymentDto payment,
+  ) async {
     try {
       final response = await _client.invokeAPI(
         ApiEndpoints.customerPayments,
         'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(payment.toJson()),
+        jsonEncode(payment.toApiJson()),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final Map<String, dynamic> data = decoded is Map<String, dynamic>
-            ? (decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
-                ? decoded['data'] as Map<String, dynamic>
-                : decoded)
-            : {};
-        return Success(CustomerPaymentDto.fromJson(data));
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        if (decoded is Map<String, dynamic>) {
+          final data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : decoded;
+          return Success(CustomerPaymentDto.fromJson(data));
+        }
+        return Success(payment);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -101,63 +133,88 @@ class CustomerPaymentRepository {
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
+        final data = decoded is Map<String, dynamic> &&
+                decoded['data'] is Map<String, dynamic>
             ? decoded['data'] as Map<String, dynamic>
             : decoded as Map<String, dynamic>;
         return Success(CustomerPaymentDto.fromJson(data));
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
-  Future<Result<CustomerPaymentDto>> updateCustomerPayment(int id, CustomerPaymentDto payment) async {
+  Future<Result<CustomerPaymentDto>> updateCustomerPayment(
+    int id,
+    CustomerPaymentDto payment,
+  ) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.update(ApiEndpoints.customerPayments, id), 'POST',
+        ApiEndpoints.update(ApiEndpoints.customerPayments, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(payment.toJson()),
+        jsonEncode(payment.toApiJson(isUpdate: true)),
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
-            ? decoded['data'] as Map<String, dynamic>
-            : decoded as Map<String, dynamic>;
-        final updated = CustomerPaymentDto.fromJson(data);
-        _cachedOverrides[id] = updated;
-        return Success(updated);
-      }
-      if (response.statusCode == 405) {
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        if (decoded is Map<String, dynamic>) {
+          final Map<String, dynamic>? data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : (decoded.containsKey('receiptNumber') ||
+                      decoded.containsKey('ReceiptNumber') ||
+                      decoded.containsKey('amount') ||
+                      decoded.containsKey('Amount'))
+                  ? decoded
+                  : null;
+          if (data != null) {
+            final updated = CustomerPaymentDto.fromJson(data);
+            _cachedOverrides[id] = updated;
+            return Success(updated);
+          }
+        }
         _cachedOverrides[id] = payment;
         return Success(payment);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<bool>> deleteCustomerPayment(int id) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.delete(ApiEndpoints.customerPayments, id), 'POST',
+        ApiEndpoints.delete(ApiEndpoints.customerPayments, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         _deletedIds.add(id);
         _cachedOverrides.remove(id);
         return const Success(true);
       }
-      if (response.statusCode == 405) {
-        _deletedIds.add(id);
-        _cachedOverrides.remove(id);
-        return const Success(true);
-      }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

@@ -59,9 +59,8 @@ class ExpenseDto {
     );
   }
 
-  Map<String, dynamic> toApiJson({int createdBy = 1, bool isUpdate = false}) {
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
     return {
-      if (isUpdate && id > 0) 'id': id,
       'expenseNumber': expenseNumber,
       'expenseCategoryId': expenseCategoryId,
       if (warehouseId != null && warehouseId! > 0) 'warehouseId': warehouseId,
@@ -71,7 +70,7 @@ class ExpenseDto {
       'paymentMethodId': paymentMethodId > 0 ? paymentMethodId : 1,
       if (vendorName != null && vendorName!.isNotEmpty) 'vendorName': vendorName,
       if (referenceNo != null && referenceNo!.isNotEmpty) 'referenceNo': referenceNo,
-      'createdBy': createdBy,
+      if (!isUpdate) 'createdBy': int.tryParse(createdBy ?? '') ?? 1,
     };
   }
 

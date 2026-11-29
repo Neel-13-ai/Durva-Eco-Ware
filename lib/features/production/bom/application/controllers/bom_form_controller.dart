@@ -81,7 +81,7 @@ class BomFormController extends StateNotifier<BomFormState> {
   BomFormController(this._ref)
       : super(BomFormState(
           effectiveFrom: DateTime.now(),
-          bomCode: 'BOM-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}',
+          bomCode: '',
         ));
 
   final Ref _ref;
@@ -105,7 +105,7 @@ class BomFormController extends StateNotifier<BomFormState> {
     } else {
       state = BomFormState(
         effectiveFrom: DateTime.now(),
-        bomCode: 'BOM-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}',
+        bomCode: '',
       );
     }
   }
@@ -177,6 +177,7 @@ class BomFormController extends StateNotifier<BomFormState> {
     final result = state.isEdit
         ? await repo.update(state.id!, headerDto)
         : await repo.create(headerDto);
+    if (!mounted) return result.isSuccess;
 
     return result.when(
       success: (saved) {
@@ -199,6 +200,13 @@ class BomFormController extends StateNotifier<BomFormState> {
     state = state.copyWith(formStatus: BomFormStatus.submitting);
     final repo = _ref.read(bomRepositoryProvider);
     final result = await repo.delete(id);
+    if (!mounted) {
+      if (result.isSuccess) {
+        _ref.invalidate(bomsListProvider);
+        _ref.invalidate(bomDetailProvider(id));
+      }
+      return result.isSuccess;
+    }
     return result.when(
       success: (_) {
         state = state.copyWith(formStatus: BomFormStatus.success);

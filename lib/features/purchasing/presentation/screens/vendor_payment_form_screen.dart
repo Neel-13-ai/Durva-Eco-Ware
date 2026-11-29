@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -78,11 +79,8 @@ class _VendorPaymentFormScreenState extends ConsumerState<VendorPaymentFormScree
         : availableMethods.first.id;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Record Vendor Payment'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: const AppTopBar(
+        title: 'Record Vendor Payment',
       ),
       backgroundColor: const Color(0xFFF7F9FA),
       bottomNavigationBar: SafeArea(
@@ -139,7 +137,7 @@ class _VendorPaymentFormScreenState extends ConsumerState<VendorPaymentFormScree
                           );
                           context.pop();
                         } else if (!ok && context.mounted) {
-                          final errMsg = paymentState.error?.toString() ?? 'Failed to record payment. Please try again.';
+                          final errMsg = ref.read(vendorPaymentControllerProvider).error?.toString() ?? 'Failed to record payment. Please try again.';
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(errMsg),

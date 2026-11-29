@@ -72,47 +72,36 @@ class ShimmerDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
-        borderRadius: BorderRadius.circular(Radii.sm),
-        border: Border.all(color: const Color(0xFFCBD5E1)),
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: labelText,
+        filled: true,
+        fillColor: SemanticColors.background,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(Radii.md),
+          borderSide: const BorderSide(color: SemanticColors.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(Radii.md),
+          borderSide: const BorderSide(color: SemanticColors.border),
+        ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         children: [
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (labelText != null) ...[
-                  Text(
-                    labelText!,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF64748B),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                ],
-                AppShimmer(
-                  child: Container(
-                    height: 14,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
+            child: AppShimmer(
+              child: Container(
+                height: 14,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(4),
                 ),
-              ],
+              ),
             ),
           ),
           const SizedBox(width: 8),
-          const Icon(Icons.arrow_drop_down, color: Color(0xFF94A3B8)),
+          const Icon(Icons.arrow_drop_down, color: SemanticColors.textMuted),
         ],
       ),
     );

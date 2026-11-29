@@ -1,50 +1,395 @@
-import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:durvaeco/app/theme/tokens.dart';
+import 'package:durvaeco/features/dispatch/application/delivery_form_controller.dart';
 import 'package:durvaeco/features/dispatch/application/dispatch_providers.dart';
 import 'package:durvaeco/features/dispatch/data/models/delivery_dto.dart';
 import 'package:durvaeco/features/dispatch/presentation/screens/delivery_detail_screen.dart';
 import 'package:durvaeco/features/dispatch/presentation/screens/delivery_form_screen.dart';
-import 'package:durvaeco/features/dispatch/presentation/screens/pending_dispatch_screen.dart';
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
+import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class DispatchHistoryScreen extends ConsumerStatefulWidget {
   const DispatchHistoryScreen({super.key});
 
   @override
-  ConsumerState<DispatchHistoryScreen> createState() => _DispatchHistoryScreenState();
+  ConsumerState<DispatchHistoryScreen> createState() =>
+      _DispatchHistoryScreenState();
 }
 
 class _DispatchHistoryScreenState extends ConsumerState<DispatchHistoryScreen> {
   String _filter = 'ALL';
   String _search = '';
+  int? _deletingId;
 
-  Widget _buildStatusBadge(String status) {
-    Color bg = const Color(0xFFFFF3E0);
-    Color fg = const Color(0xFFE65100);
-    if (status == 'DISPATCHED') {
-      bg = const Color(0xFFE3F2FD);
-      fg = const Color(0xFF1976D2);
-    } else if (status == 'DELIVERED') {
-      bg = const Color(0xFFE8F5E9);
-      fg = const Color(0xFF2E7D32);
-    } else if (status == 'CANCELLED') {
-      bg = const Color(0xFFFFEBEE);
-      fg = const Color(0xFFC62828);
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+
+  Future<void> _confirmDelete(DeliveryDto delivery) async {
+    if (_deletingId != null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Delivery?'),
+        content: Text(
+          'Delete delivery challan "${delivery.deliveryNumber}"? '
+          'Dispatched items will be returned to inventory.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: SemanticColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete Delivery'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingId = delivery.id);
+    final ok = await ref
+        .read(deliveryFormControllerProvider.notifier)
+        .deleteDelivery(delivery.id);
+
+    if (ok && mounted) {
+      try {
+        final _ = await ref.refresh(deliveryListProvider.future);
+      } catch (_) {}
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(status, style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 10)),
+
+    if (!mounted) return;
+    setState(() => _deletingId = null);
+
+    final failure = ref.read(deliveryFormControllerProvider).failure;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Delivery "${delivery.deliveryNumber}" cancelled'
+              : 'Failed to cancel delivery: ${failure?.message ?? "Unknown error"}',
+        ),
+        backgroundColor: ok ? SemanticColors.success : SemanticColors.danger,
+      ),
     );
   }
 
-  Widget _buildMetric(String label, String val, Color color) {
-    return Expanded(
-      child: Column(
+  @override
+  Widget build(BuildContext context) {
+    final deliveriesAsync = ref.watch(deliveryListProvider);
+    ref.watch(deliveryFormControllerProvider);
+
+    return Scaffold(
+      appBar: AppTopBar(
+        title: 'Dispatch Logistics',
+        actions: [
+          AppTopBarAddAction(
+            tooltip: 'New Dispatch',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const DeliveryFormScreen(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+      backgroundColor: SemanticColors.background,
+      body: Column(
         children: [
-          Text(val, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: color)),
-          Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          if (_deletingId != null)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: BrandColors.primary,
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              color: BrandColors.primary,
+              onRefresh: () async => ref.invalidate(deliveryListProvider),
+              child: deliveriesAsync.when(
+                data: (List<DeliveryDto> allDeliveries) {
+                  final filtered = allDeliveries.where((d) {
+                    final matchesSearch = _search.isEmpty ||
+                        d.deliveryNumber
+                            .toLowerCase()
+                            .contains(_search.toLowerCase()) ||
+                        (d.customerName
+                                ?.toLowerCase()
+                                .contains(_search.toLowerCase()) ??
+                            false) ||
+                        (d.transporterName
+                                ?.toLowerCase()
+                                .contains(_search.toLowerCase()) ??
+                            false) ||
+                        (d.driverName
+                                ?.toLowerCase()
+                                .contains(_search.toLowerCase()) ??
+                            false);
+                    if (!matchesSearch) return false;
+
+                    if (_filter == 'DRAFT') return d.status == 'DRAFT';
+                    if (_filter == 'DISPATCHED') return d.status == 'DISPATCHED';
+                    if (_filter == 'DELIVERED') return d.status == 'DELIVERED';
+                    return true;
+                  }).toList();
+
+                  final totalDispatched = allDeliveries
+                      .where((d) => d.status == 'DISPATCHED')
+                      .length;
+                  final totalDelivered = allDeliveries
+                      .where((d) => d.status == 'DELIVERED')
+                      .length;
+
+                  return Column(
+                    children: [
+                      Container(
+                        decoration: const BoxDecoration(
+                          color: SemanticColors.surface,
+                          border: Border(
+                            bottom: BorderSide(color: SemanticColors.border),
+                          ),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Spacing.md,
+                          vertical: Spacing.sm,
+                        ),
+                        child: Row(
+                          children: [
+                            _MetricTile(
+                              label: 'Total',
+                              value: allDeliveries.length.toString(),
+                              color: SemanticColors.info,
+                            ),
+                            const SizedBox(width: Spacing.sm),
+                            _MetricTile(
+                              label: 'In Transit',
+                              value: totalDispatched.toString(),
+                              color: SemanticColors.warning,
+                            ),
+                            const SizedBox(width: Spacing.sm),
+                            _MetricTile(
+                              label: 'Delivered',
+                              value: totalDelivered.toString(),
+                              color: SemanticColors.success,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          Spacing.md,
+                          Spacing.sm,
+                          Spacing.md,
+                          Spacing.xs,
+                        ),
+                        child: Column(
+                          children: [
+                            TextField(
+                              decoration: InputDecoration(
+                                hintText: 'Search delivery #, customer, driver...',
+                                prefixIcon: const Icon(Icons.search, size: 20),
+                                filled: true,
+                                fillColor: SemanticColors.surface,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(Radii.md),
+                                  borderSide: const BorderSide(
+                                    color: SemanticColors.border,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(Radii.md),
+                                  borderSide: const BorderSide(
+                                    color: SemanticColors.border,
+                                  ),
+                                ),
+                              ),
+                              onChanged: (v) =>
+                                  setState(() => _search = v.trim()),
+                            ),
+                            const SizedBox(height: Spacing.xs),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _buildFilterChip('ALL', 'All'),
+                                  _buildFilterChip('DRAFT', 'Drafts'),
+                                  _buildFilterChip('DISPATCHED', 'In Transit'),
+                                  _buildFilterChip('DELIVERED', 'Delivered'),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: filtered.isEmpty
+                            ? ListView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                children: [
+                                  SizedBox(
+                                    height:
+                                        MediaQuery.of(context).size.height *
+                                            0.42,
+                                    child: Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: Spacing.lg,
+                                        ),
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            const Icon(
+                                              Icons.local_shipping_outlined,
+                                              size: 52,
+                                              color: SemanticColors.textMuted,
+                                            ),
+                                            const SizedBox(height: Spacing.md),
+                                            Text(
+                                              allDeliveries.isEmpty
+                                                  ? 'No delivery dispatches yet'
+                                                  : 'No dispatches match filter',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: FontSizes.body,
+                                                color: SemanticColors.text,
+                                              ),
+                                            ),
+                                            const SizedBox(height: Spacing.xs),
+                                            Text(
+                                              allDeliveries.isEmpty
+                                                  ? 'Tap + in the top bar or check the Pending Dispatch Queue'
+                                                  : 'Try clearing search or changing status filter',
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                color: SemanticColors.textMuted,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : ListView.separated(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                padding: const EdgeInsets.fromLTRB(
+                                  Spacing.md,
+                                  Spacing.xs,
+                                  Spacing.md,
+                                  Spacing.lg,
+                                ),
+                                itemCount: filtered.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: Spacing.sm),
+                                itemBuilder: (ctx, index) {
+                                  final delivery = filtered[index];
+                                  final isDeleting = _deletingId == delivery.id;
+                                  return _DeliveryCard(
+                                    delivery: delivery,
+                                    formattedDate:
+                                        _formatDate(delivery.deliveryDate),
+                                    isDeleting: isDeleting,
+                                    onTap: isDeleting
+                                        ? null
+                                        : () {
+                                            Navigator.of(context).push(
+                                              MaterialPageRoute<void>(
+                                                builder: (_) =>
+                                                    DeliveryDetailScreen(
+                                                  deliveryId: delivery.id,
+                                                  initialDelivery: delivery,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                    onEditSwipe: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => DeliveryFormScreen(
+                                            existingDelivery: delivery,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                    onDeleteHold: () =>
+                                        _confirmDelete(delivery),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                },
+                loading: () => const ShimmerList(itemCount: 8, cardHeight: 96),
+                error: (err, _) => ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    SizedBox(
+                      height: MediaQuery.of(context).size.height * 0.55,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Spacing.lg,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.error_outline,
+                                size: 48,
+                                color: SemanticColors.danger,
+                              ),
+                              const SizedBox(height: Spacing.sm),
+                              const Text(
+                                'Failed to load dispatches',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: FontSizes.body,
+                                  color: SemanticColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: Spacing.xs),
+                              Text(
+                                '$err',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: SemanticColors.textMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              const SizedBox(height: Spacing.md),
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    ref.invalidate(deliveryListProvider),
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -53,228 +398,294 @@ class _DispatchHistoryScreenState extends ConsumerState<DispatchHistoryScreen> {
   Widget _buildFilterChip(String key, String label) {
     final isSelected = _filter == key;
     return Padding(
-      padding: const EdgeInsets.only(right: 6.0),
+      padding: const EdgeInsets.only(right: Spacing.xs),
       child: ChoiceChip(
-        label: Text(label, style: TextStyle(fontSize: 12, color: isSelected ? Colors.white : Colors.black87)),
+        label: Text(label),
         selected: isSelected,
         selectedColor: BrandColors.primary,
+        backgroundColor: SemanticColors.surface,
+        side: BorderSide(
+          color: isSelected ? BrandColors.primary : SemanticColors.border,
+        ),
+        labelStyle: TextStyle(
+          fontSize: FontSizes.caption,
+          fontWeight: FontWeight.w600,
+          color: isSelected ? Colors.white : SemanticColors.text,
+        ),
         onSelected: (_) => setState(() => _filter = key),
       ),
     );
   }
+}
+
+class _MetricTile extends StatelessWidget {
+  const _MetricTile({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final deliveriesAsync = ref.watch(deliveryListProvider);
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(Radii.sm),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                color: SemanticColors.textMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dispatch Logistics & Fleet'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.playlist_play),
-            tooltip: 'Pending Dispatch Queue',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const PendingDispatchScreen()),
-              );
-            },
+class _DeliveryCard extends StatelessWidget {
+  const _DeliveryCard({
+    required this.delivery,
+    required this.formattedDate,
+    required this.isDeleting,
+    required this.onTap,
+    required this.onEditSwipe,
+    required this.onDeleteHold,
+  });
+
+  final DeliveryDto delivery;
+  final String formattedDate;
+  final bool isDeleting;
+  final VoidCallback? onTap;
+  final VoidCallback onEditSwipe;
+  final VoidCallback onDeleteHold;
+
+  @override
+  Widget build(BuildContext context) {
+    final totalUnits = delivery.items.fold(0.0, (sum, i) => sum + i.quantity);
+
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 180),
+      opacity: isDeleting ? 0.55 : 1.0,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Radii.md),
+        child: Dismissible(
+          key: ValueKey('delivery_${delivery.id}'),
+          direction: isDeleting
+              ? DismissDirection.none
+              : DismissDirection.startToEnd,
+          confirmDismiss: (_) async {
+            onEditSwipe();
+            return false;
+          },
+          background: Container(
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+            color: BrandColors.primary,
+            child: const Row(
+              children: [
+                Icon(Icons.edit_outlined, color: Colors.white, size: 20),
+                SizedBox(width: Spacing.sm),
+                Text(
+                  'Edit Delivery',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
-      backgroundColor: const Color(0xFFF7F9FA),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: null,
-        onPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const DeliveryFormScreen()),
-          );
-        },
-        backgroundColor: BrandColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('New Dispatch', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-      ),
-      body: RefreshIndicator(
-        color: BrandColors.primary,
-        onRefresh: () async => ref.invalidate(deliveryListProvider),
-        child: deliveriesAsync.when(
-          data: (List<DeliveryDto> allDeliveries) {
-          final filtered = allDeliveries.where((d) {
-            final matchesSearch = _search.isEmpty ||
-                d.deliveryNumber.toLowerCase().contains(_search.toLowerCase()) ||
-                (d.customerName?.toLowerCase().contains(_search.toLowerCase()) ?? false) ||
-                (d.transporterName?.toLowerCase().contains(_search.toLowerCase()) ?? false) ||
-                (d.driverName?.toLowerCase().contains(_search.toLowerCase()) ?? false);
-
-            if (!matchesSearch) return false;
-
-            if (_filter == 'DRAFT') return d.status == 'DRAFT';
-            if (_filter == 'DISPATCHED') return d.status == 'DISPATCHED';
-            if (_filter == 'DELIVERED') return d.status == 'DELIVERED';
-            return true;
-          }).toList();
-
-          final totalDispatched = allDeliveries.where((d) => d.status == 'DISPATCHED').length;
-          final totalDelivered = allDeliveries.where((d) => d.status == 'DELIVERED').length;
-
-          return Column(
-            children: [
-              // Metrics Banner
-              Container(
-                color: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: Spacing.md, vertical: Spacing.sm),
-                child: Row(
-                  children: [
-                    _buildMetric('Total Dispatches', allDeliveries.length.toString(), const Color(0xFF1976D2)),
-                    _buildMetric('In Transit', totalDispatched.toString(), const Color(0xFFE65100)),
-                    _buildMetric('Delivered', totalDelivered.toString(), const Color(0xFF2E7D32)),
-                  ],
-                ),
+          child: Material(
+            color: SemanticColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Radii.md),
+              side: BorderSide(
+                color: isDeleting
+                    ? SemanticColors.danger.withValues(alpha: 0.4)
+                    : SemanticColors.border,
               ),
-
-              // Search & Filter Row
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Spacing.md, vertical: Spacing.sm),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: isDeleting ? null : onDeleteHold,
+              child: Padding(
+                padding: const EdgeInsets.all(Spacing.md),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextField(
-                      decoration: InputDecoration(
-                        hintText: 'Search delivery #, customer, driver...',
-                        prefixIcon: const Icon(Icons.search),
-                        filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(Radii.md),
-                          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                      ),
-                      onChanged: (v) => setState(() => _search = v.trim()),
-                    ),
-                    const SizedBox(height: Spacing.xs),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          _buildFilterChip('ALL', 'All Shipments'),
-                          _buildFilterChip('DRAFT', 'Drafts'),
-                          _buildFilterChip('DISPATCHED', 'In Transit'),
-                          _buildFilterChip('DELIVERED', 'Delivered'),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Deliveries List
-              Expanded(
-                child: filtered.isEmpty
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          SizedBox(
-                            height: MediaQuery.of(context).size.height * 0.4,
-                            child: const Center(child: Text('No delivery dispatches found.')),
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: BrandColors.primary.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(Radii.sm),
                           ),
-                        ],
-                      )
-                    : ListView.separated(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.symmetric(horizontal: Spacing.md, vertical: Spacing.xs),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: Spacing.sm),
-                        itemBuilder: (ctx, index) {
-                          final delivery = filtered[index];
-                          final totalUnits = delivery.items.fold(0.0, (sum, i) => sum + i.quantity);
-
-                          return Card(
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(Radii.md),
-                              side: const BorderSide(color: Color(0xFFE2E8F0)),
-                            ),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(Radii.md),
-                              onTap: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => DeliveryDetailScreen(
-                                      deliveryId: delivery.id,
-                                      initialDelivery: delivery,
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.local_shipping_outlined,
+                            color: BrandColors.primary,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: Spacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      delivery.deliveryNumber,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15,
+                                        color: SemanticColors.text,
+                                      ),
                                     ),
                                   ),
-                                );
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.all(Spacing.md),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            delivery.deliveryNumber,
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BrandColors.primary),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        _buildStatusBadge(delivery.status),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      delivery.customerName ?? 'Customer #${delivery.customerId}',
-                                      style: const TextStyle(fontWeight: FontWeight.w600),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'Transporter: ${delivery.transporterName ?? "Direct Fleet"} • Truck: ${delivery.vehicleNumber ?? "N/A"}',
-                                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Date: ${delivery.deliveryDate.day}/${delivery.deliveryDate.month}/${delivery.deliveryDate.year}',
-                                          style: const TextStyle(fontSize: 12, color: Colors.grey),
-                                        ),
-                                        Text(
-                                          '${totalUnits.toStringAsFixed(0)} pcs dispatched',
-                                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                                  const SizedBox(width: Spacing.xs),
+                                  _StatusBadge(status: delivery.status),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                delivery.customerName ??
+                                    'Customer #${delivery.customerId}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: SemanticColors.textMuted,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: Spacing.xs),
+                        if (isDeleting)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: SemanticColors.danger,
                             ),
-                          );
-                        },
-                      ),
+                          )
+                        else
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: SemanticColors.textMuted,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: Spacing.sm),
+                    const Divider(height: 1, color: SemanticColors.border),
+                    const SizedBox(height: Spacing.sm),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isDeleting
+                                ? 'Cancelling delivery...'
+                                : '${delivery.transporterName ?? "Direct Fleet"} · ${delivery.vehicleNumber ?? "Unassigned"} · $formattedDate',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: FontSizes.caption,
+                              color: isDeleting
+                                  ? SemanticColors.danger
+                                  : SemanticColors.textMuted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: Spacing.sm),
+                        Text(
+                          '${totalUnits.toStringAsFixed(0)} pcs',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: SemanticColors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ],
-          );
-        },
-          loading: () => const ShimmerList(itemCount: 8, cardHeight: 84),
-          error: (err, _) => ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: [
-              SizedBox(
-                height: MediaQuery.of(context).size.height * 0.4,
-                child: Center(child: Text('Error loading deliveries: $err')),
-              ),
-            ],
+            ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color;
+    if (status == 'DELIVERED') {
+      color = SemanticColors.success;
+    } else if (status == 'DISPATCHED') {
+      color = SemanticColors.info;
+    } else if (status == 'CANCELLED') {
+      color = SemanticColors.danger;
+    } else {
+      color = SemanticColors.warning;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: color,
         ),
       ),
     );

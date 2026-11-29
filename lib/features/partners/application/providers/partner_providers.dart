@@ -52,6 +52,16 @@ final suppliersListProvider = FutureProvider.autoDispose<List<SupplierDto>>((ref
   );
 });
 
+final supplierDetailProvider =
+    FutureProvider.autoDispose.family<SupplierDto, int>((ref, id) async {
+  final repo = ref.watch(supplierRepositoryProvider);
+  final result = await repo.getById(id);
+  return result.when(
+    success: (data) => data,
+    failure: (f) => throw Exception(f.message),
+  );
+});
+
 final activeSuppliersProvider = FutureProvider<List<SupplierDto>>((ref) async {
   final repo = ref.watch(supplierRepositoryProvider);
   final result = await repo.getAll();
@@ -65,6 +75,16 @@ final customersListProvider = FutureProvider.autoDispose<List<CustomerDto>>((ref
   final repo = ref.watch(customerRepositoryProvider);
   final search = ref.watch(partnerSearchQueryProvider);
   final result = await repo.getAll(search: search);
+  return result.when(
+    success: (data) => data,
+    failure: (f) => throw Exception(f.message),
+  );
+});
+
+final customerDetailProvider =
+    FutureProvider.autoDispose.family<CustomerDto, int>((ref, id) async {
+  final repo = ref.watch(customerRepositoryProvider);
+  final result = await repo.getById(id);
   return result.when(
     success: (data) => data,
     failure: (f) => throw Exception(f.message),
@@ -99,6 +119,15 @@ final activeTransportersProvider = FutureProvider<List<TransporterDto>>((ref) as
   );
 });
 
+final transporterDetailProvider = FutureProvider.autoDispose.family<TransporterDto, int>((ref, id) async {
+  final repo = ref.watch(transporterRepositoryProvider);
+  final result = await repo.getById(id);
+  return result.when(
+    success: (data) => data,
+    failure: (f) => throw Exception(f.message),
+  );
+});
+
 final vehiclesListProvider = FutureProvider.autoDispose<List<VehicleDto>>((ref) async {
   final repo = ref.watch(vehicleRepositoryProvider);
   final result = await repo.getAll();
@@ -117,6 +146,15 @@ final vehiclesByTransporterProvider = FutureProvider.family.autoDispose<List<Veh
   );
 });
 
+final vehicleDetailProvider = FutureProvider.autoDispose.family<VehicleDto, int>((ref, id) async {
+  final repo = ref.watch(vehicleRepositoryProvider);
+  final result = await repo.getById(id);
+  return result.when(
+    success: (data) => data,
+    failure: (f) => throw Exception(f.message),
+  );
+});
+
 final paymentMethodsListProvider = FutureProvider.autoDispose<List<PaymentMethodDto>>((ref) async {
   final repo = ref.watch(paymentMethodRepositoryProvider);
   final result = await repo.getAll();
@@ -132,5 +170,14 @@ final activePaymentMethodsProvider = FutureProvider<List<PaymentMethodDto>>((ref
   return result.when(
     success: (data) => data.where((p) => p.isActive).toList(),
     failure: (f) => [],
+  );
+});
+
+final paymentMethodDetailProvider = FutureProvider.autoDispose.family<PaymentMethodDto, int>((ref, id) async {
+  final repo = ref.watch(paymentMethodRepositoryProvider);
+  final result = await repo.getById(id);
+  return result.when(
+    success: (data) => data,
+    failure: (f) => throw Exception(f.message),
   );
 });

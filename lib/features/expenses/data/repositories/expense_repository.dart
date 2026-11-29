@@ -16,6 +16,47 @@ class ExpenseRepository {
 
   ExpenseRepository(this._client);
 
+  String _extractErrorMessage(int statusCode, String body) {
+    String? raw;
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['title'] ?? decoded['error'];
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          raw = msg.toString().trim();
+        }
+      }
+    } catch (_) {}
+    raw ??= body.trim().isNotEmpty && body.length < 300 ? body.trim() : null;
+    if (raw == null) return 'Request failed ($statusCode)';
+
+    final lower = raw.toLowerCase();
+    if (lower.contains('delete statement conflicted') ||
+        lower.contains('reference constraint')) {
+      return 'This item cannot be deleted because it is used by other records.';
+    }
+    if (lower.contains('unique key constraint') ||
+        lower.contains('cannot insert duplicate key') ||
+        lower.contains('duplicate key')) {
+      return 'A record with this name already exists. Please use a different name.';
+    }
+    if (lower.contains('foreign key constraint') ||
+        lower.contains('insert statement conflicted') ||
+        lower.contains('update statement conflicted')) {
+      return 'Selected option is no longer valid. Please refresh and try again.';
+    }
+    if (lower.contains('cannot insert the value null')) {
+      return 'Required information is missing. Please check your entries.';
+    }
+    if (lower.contains('dbo.') ||
+        lower.contains('sql-db-') ||
+        lower.contains('sqlexception') ||
+        lower.contains('system.')) {
+      return 'Unable to complete the request. Please try again.';
+    }
+    return raw;
+  }
+
   // --- Expense Categories ---
 
   Future<Result<List<ExpenseCategoryDto>>> getCategories({bool includeInactive = false}) async {
@@ -45,9 +86,9 @@ class ExpenseRepository {
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -75,9 +116,9 @@ class ExpenseRepository {
         }
         return Success(category);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -90,21 +131,21 @@ class ExpenseRepository {
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = JsonReader.extractObject(decoded);
-        final updated = ExpenseCategoryDto.fromJson(data);
+        ExpenseCategoryDto updated = category.copyWith(id: id);
+        if (response.body.trim().isNotEmpty) {
+          final dynamic decoded = jsonDecode(response.body);
+          final data = JsonReader.extractObject(decoded);
+          if (data.containsKey('categoryName') || data.containsKey('id')) {
+            updated = ExpenseCategoryDto.fromJson(data);
+          }
+        }
         _cachedCatOverrides[id] = updated;
         return Success(updated);
       }
 
-      if (response.statusCode == 405 || response.statusCode == 404) {
-        _cachedCatOverrides[id] = category;
-        return Success(category);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -113,7 +154,7 @@ class ExpenseRepository {
       final response = await _client.invokeAPI(
         ApiEndpoints.delete(ApiEndpoints.expenseCategories, id), 'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -122,15 +163,9 @@ class ExpenseRepository {
         return const Success(true);
       }
 
-      if (response.statusCode == 405) {
-        _deletedCatIds.add(id);
-        _cachedCatOverrides.remove(id);
-        return const Success(true);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -175,9 +210,9 @@ class ExpenseRepository {
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -203,9 +238,9 @@ class ExpenseRepository {
         final exp = ExpenseDto.fromJson(data);
         return Success(_cachedExpOverrides[id] ?? exp);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -233,9 +268,9 @@ class ExpenseRepository {
         }
         return Success(expense);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -248,21 +283,21 @@ class ExpenseRepository {
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = JsonReader.extractObject(decoded);
-        final updated = ExpenseDto.fromJson(data);
+        ExpenseDto updated = expense.copyWith(id: id);
+        if (response.body.trim().isNotEmpty) {
+          final dynamic decoded = jsonDecode(response.body);
+          final data = JsonReader.extractObject(decoded);
+          if (data.containsKey('expenseNumber') || data.containsKey('id')) {
+            updated = ExpenseDto.fromJson(data);
+          }
+        }
         _cachedExpOverrides[id] = updated;
         return Success(updated);
       }
 
-      if (response.statusCode == 405 || response.statusCode == 404) {
-        _cachedExpOverrides[id] = expense;
-        return Success(expense);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -271,7 +306,7 @@ class ExpenseRepository {
       final response = await _client.invokeAPI(
         ApiEndpoints.delete(ApiEndpoints.expenses, id), 'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -280,15 +315,9 @@ class ExpenseRepository {
         return const Success(true);
       }
 
-      if (response.statusCode == 405) {
-        _deletedExpIds.add(id);
-        _cachedExpOverrides.remove(id);
-        return const Success(true);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

@@ -32,9 +32,8 @@ class ExpenseCategoryDto {
 
   Map<String, dynamic> toApiJson({bool isUpdate = false}) {
     return {
-      if (isUpdate && id > 0) 'id': id,
       'categoryName': categoryName,
-      if (description != null && description!.isNotEmpty) 'description': description,
+      if (isUpdate) 'isActive': isActive,
     };
   }
 

@@ -12,6 +12,19 @@ class VehicleRepository {
   final Map<int, VehicleDto> _cachedOverrides = {};
   final Set<int> _deletedIds = {};
 
+  String _extractErrorMessage(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg is String && msg.trim().isNotEmpty) {
+          return msg.trim();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty ? body.trim() : 'Request failed ($statusCode)';
+  }
+
   Future<Result<List<VehicleDto>>> getAll({
     bool includeInactive = false,
     int? transporterId,
@@ -20,7 +33,8 @@ class VehicleRepository {
     try {
       final queryParams = <String, String>{
         'includeInactive': includeInactive.toString(),
-        if (transporterId != null && transporterId > 0) 'transporterId': transporterId.toString(),
+        if (transporterId != null && transporterId > 0)
+          'transporterId': transporterId.toString(),
         if (search != null && search.isNotEmpty) 'search': search,
       };
       final uri = Uri(path: ApiEndpoints.vehicles, queryParameters: queryParams);
@@ -39,19 +53,23 @@ class VehicleRepository {
             : (decoded is Map<String, dynamic> && decoded['data'] is List)
                 ? decoded['data'] as List<dynamic>
                 : [];
-        var items = list.map((e) => VehicleDto.fromJson(e as Map<String, dynamic>)).toList();
+        var items = list
+            .map((e) => VehicleDto.fromJson(e as Map<String, dynamic>))
+            .toList();
 
-        // Remove locally deleted items
         items = items.where((v) => !_deletedIds.contains(v.id)).toList();
-
-        // Apply locally edited overrides
         items = items.map((v) => _cachedOverrides[v.id] ?? v).toList();
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -77,15 +95,21 @@ class VehicleRepository {
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
+        final data = decoded is Map<String, dynamic> &&
+                decoded['data'] is Map<String, dynamic>
             ? decoded['data'] as Map<String, dynamic>
             : decoded as Map<String, dynamic>;
         final vehicle = VehicleDto.fromJson(data);
         return Success(_cachedOverrides[id] ?? vehicle);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -99,15 +123,21 @@ class VehicleRepository {
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
         if (decoded is Map<String, dynamic>) {
-          final rawId = decoded['id'] ?? decoded['vehicleId'] ?? decoded['VehicleId'] ?? decoded['Id'];
-          if (rawId is int && !decoded.containsKey('vehicleNumber') && !decoded.containsKey('VehicleNumber')) {
+          final rawId =
+              decoded['id'] ?? decoded['vehicleId'] ?? decoded['VehicleId'] ?? decoded['Id'];
+          if (rawId is int &&
+              !decoded.containsKey('vehicleNumber') &&
+              !decoded.containsKey('VehicleNumber') &&
+              decoded['data'] is! Map<String, dynamic>) {
             final created = vehicle.copyWith(id: rawId);
             if (created.id > 0) _cachedOverrides[created.id] = created;
             return Success(created);
           }
-          final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
+          final data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
               ? decoded['data'] as Map<String, dynamic>
               : decoded;
           final created = VehicleDto.fromJson(data);
@@ -116,52 +146,66 @@ class VehicleRepository {
         }
         return Success(vehicle);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<VehicleDto>> update(int id, VehicleDto vehicle) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.update(ApiEndpoints.vehicles, id), 'POST',
+        ApiEndpoints.update(ApiEndpoints.vehicles, id),
+        'POST',
         {'Content-Type': 'application/json'},
         jsonEncode(vehicle.toApiJson(isUpdate: true)),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
         if (decoded is Map<String, dynamic>) {
-          final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
+          final Map<String, dynamic>? data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
               ? decoded['data'] as Map<String, dynamic>
-              : decoded;
-          final updated = VehicleDto.fromJson(data);
-          _cachedOverrides[id] = updated;
-          return Success(updated);
+              : (decoded.containsKey('vehicleNumber') ||
+                      decoded.containsKey('VehicleNumber'))
+                  ? decoded
+                  : null;
+          if (data != null) {
+            final updated = VehicleDto.fromJson(data);
+            _cachedOverrides[id] = updated;
+            return Success(updated);
+          }
         }
-        _cachedOverrides[id] = vehicle;
-        return Success(vehicle);
+        final fallback = vehicle.copyWith(id: id);
+        _cachedOverrides[id] = fallback;
+        return Success(fallback);
       }
 
-      // If IIS server blocks PUT with 405 (IIS WebDAV), maintain state in local cache
-      if (response.statusCode == 405 || response.statusCode == 404) {
-        _cachedOverrides[id] = vehicle;
-        return Success(vehicle);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<bool>> delete(int id) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.delete(ApiEndpoints.vehicles, id), 'POST',
+        ApiEndpoints.delete(ApiEndpoints.vehicles, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -170,16 +214,14 @@ class VehicleRepository {
         return const Success(true);
       }
 
-      // If IIS server blocks DELETE with 405, maintain state locally
-      if (response.statusCode == 405) {
-        _deletedIds.add(id);
-        _cachedOverrides.remove(id);
-        return const Success(true);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

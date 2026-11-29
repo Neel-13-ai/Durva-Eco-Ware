@@ -12,6 +12,19 @@ class PaymentMethodRepository {
   final Map<int, PaymentMethodDto> _cachedOverrides = {};
   final Set<int> _deletedIds = {};
 
+  String _extractErrorMessage(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg is String && msg.trim().isNotEmpty) {
+          return msg.trim();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty ? body.trim() : 'Request failed ($statusCode)';
+  }
+
   Future<Result<List<PaymentMethodDto>>> getAll({
     bool includeInactive = false,
   }) async {
@@ -37,19 +50,23 @@ class PaymentMethodRepository {
                 : (decoded is Map<String, dynamic> && decoded['value'] is List)
                     ? decoded['value'] as List<dynamic>
                     : [];
-        var items = list.map((e) => PaymentMethodDto.fromJson(e as Map<String, dynamic>)).toList();
+        var items = list
+            .map((e) => PaymentMethodDto.fromJson(e as Map<String, dynamic>))
+            .toList();
 
-        // Remove locally deleted items
         items = items.where((m) => !_deletedIds.contains(m.id)).toList();
-
-        // Apply locally edited overrides
         items = items.map((m) => _cachedOverrides[m.id] ?? m).toList();
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -70,15 +87,21 @@ class PaymentMethodRepository {
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
+        final data = decoded is Map<String, dynamic> &&
+                decoded['data'] is Map<String, dynamic>
             ? decoded['data'] as Map<String, dynamic>
             : decoded as Map<String, dynamic>;
         final method = PaymentMethodDto.fromJson(data);
         return Success(_cachedOverrides[id] ?? method);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -88,60 +111,97 @@ class PaymentMethodRepository {
         ApiEndpoints.paymentMethods,
         'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(method.toJson()),
+        jsonEncode(method.toApiJson()),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
-            ? decoded['data'] as Map<String, dynamic>
-            : decoded as Map<String, dynamic>;
-        final created = PaymentMethodDto.fromJson(data);
-        if (created.id > 0) _cachedOverrides[created.id] = created;
-        return Success(created);
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        if (decoded is Map<String, dynamic>) {
+          final rawId = decoded['id'] ??
+              decoded['paymentMethodId'] ??
+              decoded['PaymentMethodId'] ??
+              decoded['Id'];
+          if (rawId is int &&
+              !decoded.containsKey('methodName') &&
+              !decoded.containsKey('MethodName') &&
+              !decoded.containsKey('name') &&
+              decoded['data'] is! Map<String, dynamic>) {
+            final created = method.copyWith(id: rawId);
+            if (created.id > 0) _cachedOverrides[created.id] = created;
+            return Success(created);
+          }
+          final data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : decoded;
+          final created = PaymentMethodDto.fromJson(data);
+          if (created.id > 0) _cachedOverrides[created.id] = created;
+          return Success(created);
+        }
+        return Success(method);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<PaymentMethodDto>> update(int id, PaymentMethodDto method) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.update(ApiEndpoints.paymentMethods, id), 'POST',
+        ApiEndpoints.update(ApiEndpoints.paymentMethods, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(method.toJson()),
+        jsonEncode(method.toApiJson(isUpdate: true)),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
-            ? decoded['data'] as Map<String, dynamic>
-            : decoded as Map<String, dynamic>;
-        final updated = PaymentMethodDto.fromJson(data);
-        _cachedOverrides[id] = updated;
-        return Success(updated);
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        if (decoded is Map<String, dynamic>) {
+          final Map<String, dynamic>? data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : (decoded.containsKey('methodName') ||
+                      decoded.containsKey('MethodName') ||
+                      decoded.containsKey('name'))
+                  ? decoded
+                  : null;
+          if (data != null) {
+            final updated = PaymentMethodDto.fromJson(data);
+            _cachedOverrides[id] = updated;
+            return Success(updated);
+          }
+        }
+        final fallback = method.copyWith(id: id);
+        _cachedOverrides[id] = fallback;
+        return Success(fallback);
       }
 
-      // If IIS server blocks PUT with 405 (IIS WebDAV), maintain state in local cache
-      if (response.statusCode == 405 || response.statusCode == 404) {
-        _cachedOverrides[id] = method;
-        return Success(method);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<bool>> delete(int id) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.delete(ApiEndpoints.paymentMethods, id), 'POST',
+        ApiEndpoints.delete(ApiEndpoints.paymentMethods, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -150,16 +210,14 @@ class PaymentMethodRepository {
         return const Success(true);
       }
 
-      // If IIS server blocks DELETE with 405, maintain state locally
-      if (response.statusCode == 405) {
-        _deletedIds.add(id);
-        _cachedOverrides.remove(id);
-        return const Success(true);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

@@ -56,6 +56,25 @@ class CustomerPaymentDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      if (receiptNumber.isNotEmpty && !receiptNumber.startsWith('AUTO'))
+        'receiptNumber': receiptNumber,
+      'customerId': customerId,
+      'saleId': saleId,
+      'paymentDate': paymentDate.toIso8601String(),
+      'amount': amount,
+      'paymentMethodId': paymentMethodId,
+      if (referenceNo != null && referenceNo!.trim().isNotEmpty)
+        'referenceNo': referenceNo!.trim(),
+      if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+      if (!isUpdate)
+        'createdBy': (createdBy != null && int.tryParse(createdBy!) != null)
+            ? int.parse(createdBy!)
+            : 1,
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       if (id != 0) 'id': id,

@@ -10,6 +10,22 @@ class VendorPaymentRepository {
 
   final AuthenticatedApiClient _client;
 
+  String _extractErrorMessage(int statusCode, String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['title'] ?? decoded['error'];
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          return msg.toString().trim();
+        }
+      }
+    } catch (_) {}
+    if (body.trim().isNotEmpty && body.length < 200) {
+      return body.trim();
+    }
+    return 'Request failed ($statusCode)';
+  }
+
   Future<Result<List<VendorPaymentDto>>> getAll({
     int? supplierId,
     int? purchaseId,
@@ -45,9 +61,9 @@ class VendorPaymentRepository {
             .toList();
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -57,7 +73,7 @@ class VendorPaymentRepository {
         ApiEndpoints.vendorPayments,
         'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(payment.toJson()),
+        jsonEncode(payment.toApiJson()),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -72,9 +88,9 @@ class VendorPaymentRepository {
             : VendorPaymentDto.fromJson(data);
         return Success(result);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -93,9 +109,9 @@ class VendorPaymentRepository {
             : decoded as Map<String, dynamic>;
         return Success(VendorPaymentDto.fromJson(data));
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -104,18 +120,24 @@ class VendorPaymentRepository {
       final response = await _client.invokeAPI(
         ApiEndpoints.update(ApiEndpoints.vendorPayments, id), 'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(payment.toJson()),
+        jsonEncode(payment.toApiJson(isUpdate: true)),
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
-            ? decoded['data'] as Map<String, dynamic>
-            : decoded as Map<String, dynamic>;
-        return Success(VendorPaymentDto.fromJson(data));
+        VendorPaymentDto updated = payment.copyWith(id: id);
+        if (response.body.trim().isNotEmpty) {
+          final dynamic decoded = jsonDecode(response.body);
+          final data = decoded is Map<String, dynamic> && decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : (decoded is Map<String, dynamic> ? decoded : <String, dynamic>{});
+          if (data.containsKey('paymentNumber') || data.containsKey('purchaseId') || data.containsKey('PurchaseId')) {
+            updated = VendorPaymentDto.fromJson(data);
+          }
+        }
+        return Success(updated);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -124,14 +146,14 @@ class VendorPaymentRepository {
       final response = await _client.invokeAPI(
         ApiEndpoints.delete(ApiEndpoints.vendorPayments, id), 'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return const Success(true);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(response.statusCode, _extractErrorMessage(response.statusCode, response.body)));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

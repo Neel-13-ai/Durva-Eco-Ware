@@ -170,9 +170,8 @@ class ProductionOrderDto {
     );
   }
 
-  Map<String, dynamic> toApiJson({int createdBy = 1, bool isUpdate = false}) {
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
     return {
-      if (isUpdate && id > 0) 'id': id,
       'productionNumber': productionNumber,
       'bomId': bomId,
       'finishedProductId': finishedProductId,
@@ -181,8 +180,8 @@ class ProductionOrderDto {
       'shiftName': shiftName,
       'plannedQty': plannedQty,
       'status': status.toApiValue(),
-      if (notes != null && notes!.isNotEmpty) 'notes': notes,
-      'createdBy': createdBy,
+      if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+      if (!isUpdate) 'createdBy': 1,
     };
   }
 

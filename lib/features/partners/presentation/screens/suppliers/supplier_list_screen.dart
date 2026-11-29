@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,23 +16,29 @@ class SupplierListScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Supplier'),
-        content: Text('Are you sure you want to delete supplier "${supplier.supplierName}" (${supplier.supplierCode})?'),
+        content: Text(
+          'Are you sure you want to delete supplier "${supplier.supplierName}" (${supplier.supplierCode})?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(backgroundColor: SemanticColors.danger),
             onPressed: () async {
               Navigator.of(ctx).pop();
-              final ok = await ref.read(supplierFormControllerProvider.notifier).delete(supplier.id);
+              final ok = await ref
+                  .read(supplierFormControllerProvider.notifier)
+                  .delete(supplier.id);
               if (context.mounted) {
                 if (ok) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Supplier "${supplier.supplierName}" deleted successfully!'),
-                      backgroundColor: Colors.green,
+                      content: Text(
+                        'Supplier "${supplier.supplierName}" deleted successfully.',
+                      ),
+                      backgroundColor: SemanticColors.success,
                     ),
                   );
                 } else {
@@ -39,7 +46,7 @@ class SupplierListScreen extends ConsumerWidget {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Failed to delete supplier: $err'),
-                      backgroundColor: Colors.red,
+                      backgroundColor: SemanticColors.danger,
                     ),
                   );
                 }
@@ -57,21 +64,16 @@ class SupplierListScreen extends ConsumerWidget {
     final suppliersAsync = ref.watch(suppliersListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Suppliers Master'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: 'Suppliers Master',
+        actions: [
+          AppTopBarAddAction(
+            onPressed: () => context.push('/partners/suppliers/new'),
+            tooltip: 'Add Supplier',
+          ),
+        ],
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: null,
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Add Supplier'),
-        onPressed: () => context.push('/partners/suppliers/new'),
-      ),
+      backgroundColor: SemanticColors.background,
       body: RefreshIndicator(
         color: BrandColors.primary,
         onRefresh: () async => ref.invalidate(suppliersListProvider),
@@ -84,15 +86,28 @@ class SupplierListScreen extends ConsumerWidget {
                   SizedBox(
                     height: MediaQuery.of(context).size.height * 0.5,
                     child: const Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.storefront_outlined, size: 64, color: Color(0xFF94A3B8)),
-                          SizedBox(height: Spacing.md),
-                          Text('No suppliers registered', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                          SizedBox(height: 4),
-                          Text('Tap + Add Supplier to add your first raw material vendor', style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13)),
-                        ],
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: Spacing.lg),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.storefront_outlined,
+                                size: 64, color: Color(0xFF94A3B8)),
+                            SizedBox(height: Spacing.md),
+                            Text(
+                              'No suppliers registered',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 16),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Tap + in the top bar to add your first supplier',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  color: SemanticColors.textMuted, fontSize: 13),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -108,7 +123,10 @@ class SupplierListScreen extends ConsumerWidget {
                 final s = suppliers[index];
                 return _SupplierCard(
                   supplier: s,
-                  onDelete: () => _confirmDelete(context, ref, s),
+                  onTap: () => context.push('/partners/suppliers/${s.id}'),
+                  onEditSwipe: () =>
+                      context.push('/partners/suppliers/${s.id}/edit'),
+                  onDeleteHold: () => _confirmDelete(context, ref, s),
                 );
               },
             );
@@ -119,7 +137,16 @@ class SupplierListScreen extends ConsumerWidget {
             children: [
               SizedBox(
                 height: MediaQuery.of(context).size.height * 0.5,
-                child: Center(child: Text('Error: $err')),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(Spacing.md),
+                    child: Text(
+                      'Error: $err',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: SemanticColors.danger),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -132,95 +159,214 @@ class SupplierListScreen extends ConsumerWidget {
 class _SupplierCard extends StatelessWidget {
   const _SupplierCard({
     required this.supplier,
-    required this.onDelete,
+    required this.onTap,
+    required this.onEditSwipe,
+    required this.onDeleteHold,
   });
 
   final SupplierDto supplier;
-  final VoidCallback onDelete;
+  final VoidCallback onTap;
+  final VoidCallback onEditSwipe;
+  final VoidCallback onDeleteHold;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => context.push('/partners/suppliers/${supplier.id}/edit'),
-      borderRadius: BorderRadius.circular(Radii.md),
-      child: Container(
-        padding: const EdgeInsets.all(Spacing.md),
+    final locationParts = [
+      if (supplier.city != null && supplier.city!.isNotEmpty) supplier.city!,
+      if (supplier.state != null && supplier.state!.isNotEmpty)
+        supplier.state!,
+    ];
+    final metaParts = [
+      if (supplier.contactPerson != null &&
+          supplier.contactPerson!.isNotEmpty)
+        supplier.contactPerson!,
+      if (locationParts.isNotEmpty) locationParts.join(', '),
+    ];
+
+    return Dismissible(
+      key: ValueKey('supplier_card_${supplier.id}'),
+      direction: DismissDirection.startToEnd,
+      confirmDismiss: (_) async {
+        onEditSwipe();
+        return false;
+      },
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(Radii.md),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
+          color: BrandColors.primary,
+          borderRadius: BorderRadius.circular(12),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            Icon(Icons.edit_outlined, color: BrandColors.onPrimary, size: 20),
+            SizedBox(width: 8),
+            Text(
+              'Edit',
+              style: TextStyle(
+                color: BrandColors.onPrimary,
+                fontWeight: FontWeight.w600,
+                fontSize: 14,
+              ),
+            ),
+          ],
+        ),
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          color: SemanticColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: SemanticColors.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onDeleteHold,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.md,
+                vertical: 14,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: BrandColors.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(Radii.sm),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Text(
-                      supplier.supplierCode,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        color: BrandColors.primary,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
+                    child: const Icon(
+                      Icons.storefront_outlined,
+                      size: 21,
+                      color: BrandColors.primary,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                if (supplier.phone != null)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.phone_outlined, size: 14, color: Color(0xFF64748B)),
-                      const SizedBox(width: 4),
-                      Text(supplier.phone!, style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
-                    ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                supplier.supplierName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: SemanticColors.text,
+                                ),
+                              ),
+                            ),
+                            if (!supplier.isActive) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF1F5F9),
+                                  borderRadius: BorderRadius.circular(Radii.sm),
+                                ),
+                                child: const Text(
+                                  'Inactive',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
+                                    color: SemanticColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: BrandColors.primary.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(Radii.sm),
+                              ),
+                              child: Text(
+                                supplier.supplierCode,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: BrandColors.primary,
+                                ),
+                              ),
+                            ),
+                            if (supplier.phone != null &&
+                                supplier.phone!.isNotEmpty) ...[
+                              const SizedBox(width: 10),
+                              const Icon(
+                                Icons.phone_outlined,
+                                size: 13,
+                                color: SemanticColors.textMuted,
+                              ),
+                              const SizedBox(width: 4),
+                              Expanded(
+                                child: Text(
+                                  supplier.phone!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: SemanticColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (metaParts.isNotEmpty) ...[
+                          const SizedBox(height: 5),
+                          Text(
+                            metaParts.join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: SemanticColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF64748B)),
-                  tooltip: 'Edit Supplier',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: () => context.push('/partners/suppliers/${supplier.id}/edit'),
-                ),
-                const SizedBox(width: 12),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                  tooltip: 'Delete Supplier',
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  onPressed: onDelete,
-                ),
-              ],
-            ),
-            const SizedBox(height: Spacing.sm),
-            Text(
-              supplier.supplierName,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-            ),
-            if (supplier.contactPerson != null) ...[
-              const SizedBox(height: 2),
-              Text('Contact: ${supplier.contactPerson!}', style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
-            ],
-            if (supplier.address != null || supplier.city != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                '${supplier.address ?? ""}${supplier.city != null ? ", ${supplier.city}" : ""}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: Color(0xFF94A3B8),
+                  ),
+                ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );

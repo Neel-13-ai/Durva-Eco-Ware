@@ -13,6 +13,19 @@ class SupplierRepository {
   final Map<int, SupplierDto> _cachedOverrides = {};
   final Set<int> _deletedIds = {};
 
+  String _extractErrorMessage(int statusCode, String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          return msg.toString();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty ? body : 'Request failed (HTTP $statusCode)';
+  }
+
   Future<Result<List<SupplierDto>>> getAll({
     bool includeInactive = false,
     String? search,
@@ -47,9 +60,12 @@ class SupplierRepository {
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -75,9 +91,12 @@ class SupplierRepository {
         final supplier = SupplierDto.fromJson(data);
         return Success(_cachedOverrides[id] ?? supplier);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -107,16 +126,20 @@ class SupplierRepository {
         }
         return Success(supplier);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<SupplierDto>> update(int id, SupplierDto supplier) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.update(ApiEndpoints.suppliers, id), 'POST',
+        ApiEndpoints.update(ApiEndpoints.suppliers, id),
+        'POST',
         {'Content-Type': 'application/json'},
         jsonEncode(supplier.toApiJson(isUpdate: true)),
       );
@@ -127,32 +150,41 @@ class SupplierRepository {
           final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
               ? decoded['data'] as Map<String, dynamic>
               : decoded;
-          final updated = SupplierDto.fromJson(data);
-          _cachedOverrides[id] = updated;
-          return Success(updated);
+          if (data.containsKey('supplierName') ||
+              data.containsKey('SupplierName') ||
+              data.containsKey('name')) {
+            final updated = SupplierDto.fromJson(data);
+            _cachedOverrides[id] = updated;
+            return Success(updated);
+          }
         }
-        _cachedOverrides[id] = supplier;
-        return Success(supplier);
+        final updated = supplier.copyWith(id: id);
+        _cachedOverrides[id] = updated;
+        return Success(updated);
       }
 
       // If IIS server blocks PUT with 405 (IIS WebDAV), maintain state in local cache
-      if (response.statusCode == 405 || response.statusCode == 404) {
+      if (response.statusCode == 405) {
         _cachedOverrides[id] = supplier;
         return Success(supplier);
       }
 
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<bool>> delete(int id) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.delete(ApiEndpoints.suppliers, id), 'POST',
+        ApiEndpoints.delete(ApiEndpoints.suppliers, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -162,15 +194,18 @@ class SupplierRepository {
       }
 
       // If IIS server blocks DELETE with 405 (IIS WebDAV), mark as deleted locally
-      if (response.statusCode == 405 || response.statusCode == 404) {
+      if (response.statusCode == 405) {
         _deletedIds.add(id);
         _cachedOverrides.remove(id);
         return const Success(true);
       }
 
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

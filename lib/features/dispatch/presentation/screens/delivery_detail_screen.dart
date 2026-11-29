@@ -1,384 +1,552 @@
+import 'package:durvaeco/app/theme/tokens.dart';
+import 'package:durvaeco/features/dispatch/application/delivery_form_controller.dart';
+import 'package:durvaeco/features/dispatch/application/dispatch_providers.dart';
+import 'package:durvaeco/features/dispatch/data/models/delivery_dto.dart';
+import 'package:durvaeco/features/dispatch/presentation/screens/delivery_form_screen.dart';
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:durvaeco/app/theme/tokens.dart';
-import 'package:durvaeco/features/dispatch/application/dispatch_providers.dart';
-import 'package:durvaeco/features/dispatch/data/models/delivery_dto.dart';
-import 'package:durvaeco/features/dispatch/presentation/screens/delivery_form_screen.dart';
 
 class DeliveryDetailScreen extends ConsumerWidget {
-  final int deliveryId;
-  final DeliveryDto? initialDelivery;
-
   const DeliveryDetailScreen({
     super.key,
     required this.deliveryId,
     this.initialDelivery,
   });
 
-  void _showDeleteConfirmation(BuildContext context, WidgetRef ref) {
-    showDialog<void>(
+  final int deliveryId;
+  final DeliveryDto? initialDelivery;
+
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    DeliveryDto delivery,
+  ) async {
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel / Delete Delivery?'),
-        content: const Text(
-          'This delivery challan will be deleted and dispatched items will be returned to inventory. This action cannot be undone.',
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete Delivery?'),
+        content: Text(
+          'Delivery challan "${delivery.deliveryNumber}" will be deleted and '
+          'dispatched items will be returned to inventory. This action cannot be undone.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              Navigator.pop(ctx);
-              final messenger = ScaffoldMessenger.of(context);
-              messenger.showSnackBar(
-                const SnackBar(content: Text('Cancelling delivery...')),
-              );
-              final result = await ref.read(deliveryRepositoryProvider).deleteDelivery(deliveryId);
-              result.when(
-                success: (_) {
-                  ref.invalidate(deliveryListProvider);
-                  ref.invalidate(deliveryDetailProvider(deliveryId));
-                  ref.invalidate(pendingDispatchQueueProvider);
-                  messenger.showSnackBar(
-                    const SnackBar(
-                      content: Text('Delivery challan cancelled successfully'),
-                      backgroundColor: BrandColors.primary,
-                    ),
-                  );
-                  if (context.mounted) {
-                    context.pop();
-                  }
-                },
-                failure: (err) {
-                  messenger.showSnackBar(
-                    SnackBar(
-                      content: Text('Failed to cancel delivery: ${err.message}'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                },
-              );
-            },
-            child: const Text('Cancel Delivery', style: TextStyle(color: Colors.white)),
+            style: FilledButton.styleFrom(
+              backgroundColor: SemanticColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete Delivery'),
           ),
         ],
       ),
     );
-  }
 
-  Widget _buildStatusBadge(String status) {
-    Color bg = const Color(0xFFFFF3E0);
-    Color fg = const Color(0xFFE65100);
-    if (status == 'DISPATCHED') {
-      bg = const Color(0xFFE3F2FD);
-      fg = const Color(0xFF1976D2);
-    } else if (status == 'DELIVERED') {
-      bg = const Color(0xFFE8F5E9);
-      fg = const Color(0xFF2E7D32);
-    } else if (status == 'CANCELLED') {
-      bg = const Color(0xFFFFEBEE);
-      fg = const Color(0xFFC62828);
+    if (confirmed != true || !context.mounted) return;
+
+    final ok = await ref
+        .read(deliveryFormControllerProvider.notifier)
+        .deleteDelivery(deliveryId);
+    if (!context.mounted) return;
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Delivery challan cancelled successfully'),
+          backgroundColor: SemanticColors.success,
+        ),
+      );
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/dispatch');
+      }
+    } else {
+      final failure = ref.read(deliveryFormControllerProvider).failure;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to cancel delivery: ${failure?.message ?? "Unknown error"}',
+          ),
+          backgroundColor: SemanticColors.danger,
+        ),
+      );
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child: Text(status, style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 10)),
-    );
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final deliveryAsync = ref.watch(deliveryDetailProvider(deliveryId));
+    final formState = ref.watch(deliveryFormControllerProvider);
     final delivery = deliveryAsync.valueOrNull ?? initialDelivery;
+    final isSubmitting = formState.formStatus == DeliveryFormStatus.submitting;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Delivery Challan #$deliveryId'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: delivery?.deliveryNumber.isNotEmpty == true
+            ? delivery!.deliveryNumber
+            : 'Challan #$deliveryId',
         actions: [
           if (delivery != null)
             IconButton(
-              icon: const Icon(Icons.edit_outlined, color: Colors.white),
+              icon: const Icon(Icons.edit_outlined),
               tooltip: 'Edit Delivery Challan',
               onPressed: () async {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (context) => DeliveryFormScreen(existingDelivery: delivery),
+                    builder: (_) =>
+                        DeliveryFormScreen(existingDelivery: delivery),
                   ),
                 );
                 ref.invalidate(deliveryDetailProvider(deliveryId));
                 ref.invalidate(deliveryListProvider);
               },
             ),
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, color: Colors.white),
-            onSelected: (val) {
-              if (val == 'cancel') {
-                _showDeleteConfirmation(context, ref);
-              }
-            },
-            itemBuilder: (ctx) => [
-              const PopupMenuItem(
-                value: 'cancel',
-                child: Row(
-                  children: [
-                    Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                    SizedBox(width: 8),
-                    Text('Cancel Delivery', style: TextStyle(color: Colors.red)),
-                  ],
-                ),
-              ),
-            ],
-          ),
         ],
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
+      backgroundColor: SemanticColors.background,
       body: RefreshIndicator(
         color: BrandColors.primary,
         onRefresh: () async => ref.invalidate(deliveryDetailProvider(deliveryId)),
-        child: Builder(
-          builder: (context) {
-            if (delivery == null) {
-              if (deliveryAsync.isLoading) {
-                return const ShimmerDetailCard();
-              }
-              return ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                children: [
-                  SizedBox(
-                    height: MediaQuery.of(context).size.height * 0.4,
-                    child: Center(child: Text(deliveryAsync.hasError ? 'Error: ${deliveryAsync.error}' : 'Delivery not found')),
-                  ),
-                ],
-              );
-            }
-
-            return SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(Spacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (deliveryAsync.isLoading && initialDelivery != null)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: Spacing.sm),
-                      child: LinearProgressIndicator(color: BrandColors.primary),
-                    ),
-              // Challan Header Card
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(Spacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            delivery.deliveryNumber,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: BrandColors.primary),
+        child: delivery != null
+            ? _buildContent(delivery)
+            : deliveryAsync.when(
+                loading: () => const _DeliveryDetailShimmer(),
+                error: (err, _) => ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: [
+                    SizedBox(
+                      height: MediaQuery.of(context).size.height * 0.55,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(Spacing.lg),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(
+                                Icons.error_outline,
+                                size: 48,
+                                color: SemanticColors.danger,
+                              ),
+                              const SizedBox(height: Spacing.sm),
+                              const Text(
+                                'Failed to load delivery challan',
+                                style: TextStyle(
+                                  fontSize: FontSizes.body,
+                                  fontWeight: FontWeight.w600,
+                                  color: SemanticColors.text,
+                                ),
+                              ),
+                              const SizedBox(height: Spacing.xs),
+                              Text(
+                                '$err',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: SemanticColors.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: Spacing.md),
+                              FilledButton.icon(
+                                onPressed: () => ref.invalidate(
+                                    deliveryDetailProvider(deliveryId)),
+                                icon: const Icon(Icons.refresh, size: 18),
+                                label: const Text('Retry'),
+                              ),
+                            ],
                           ),
-                          _buildStatusBadge(delivery.status),
-                        ],
-                      ),
-                      const SizedBox(height: Spacing.sm),
-                      Text('Customer: ${delivery.customerName ?? "Customer #${delivery.customerId}"}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                      Text('Linked Order: ${delivery.invoiceNumber ?? "Invoice #${delivery.saleId}"}', style: const TextStyle(color: Colors.grey)),
-                      const SizedBox(height: Spacing.xs),
-                      Text('Delivery Date: ${delivery.deliveryDate.day}/${delivery.deliveryDate.month}/${delivery.deliveryDate.year}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                      if (delivery.deliveryAddress != null) ...[
-                        const SizedBox(height: Spacing.xs),
-                        Row(
-                          children: [
-                            const Icon(Icons.location_on_outlined, size: 16, color: Colors.grey),
-                            const SizedBox(width: 4),
-                            Expanded(child: Text(delivery.deliveryAddress!, style: const TextStyle(fontSize: 12))),
-                          ],
                         ),
-                      ],
-                    ],
+                      ),
+                    ),
+                  ],
+                ),
+                data: _buildContent,
+              ),
+      ),
+      bottomNavigationBar: delivery == null
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(
+                  Spacing.md,
+                  Spacing.sm,
+                  Spacing.md,
+                  Spacing.md,
+                ),
+                decoration: const BoxDecoration(
+                  color: SemanticColors.surface,
+                  border: Border(top: BorderSide(color: SemanticColors.border)),
+                ),
+                child: SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: isSubmitting
+                        ? null
+                        : () => _confirmDelete(context, ref, delivery),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: SemanticColors.danger,
+                      side: const BorderSide(color: SemanticColors.danger),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Radii.md),
+                      ),
+                    ),
+                    icon: isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: SemanticColors.danger,
+                            ),
+                          )
+                        : const Icon(Icons.delete_outline, size: 20),
+                    label: const Text(
+                      'Cancel Delivery',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
                 ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildContent(DeliveryDto d) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+        Spacing.md,
+        Spacing.md,
+        Spacing.md,
+        Spacing.lg,
+      ),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(Spacing.md),
+          decoration: BoxDecoration(
+            color: SemanticColors.surface,
+            borderRadius: BorderRadius.circular(Radii.md),
+            border: Border.all(color: SemanticColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      d.deliveryNumber,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: FontSizes.subtitle,
+                        color: SemanticColors.text,
+                      ),
+                    ),
+                  ),
+                  _StatusBadge(status: d.status),
+                ],
               ),
               const SizedBox(height: Spacing.md),
-
-              // Fleet & Transport Logistics Card
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(Spacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Logistics & Fleet Details', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: BrandColors.primary)),
-                      const SizedBox(height: Spacing.sm),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFFFFF3E0),
-                          foregroundColor: Color(0xFFE65100),
-                          child: Icon(Icons.local_shipping, size: 20),
-                        ),
-                        title: Text(delivery.transporterName ?? 'Direct Fleet Dispatch', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text(
-                          'Vehicle: ${delivery.vehicleNumber ?? "N/A"} • Driver: ${delivery.driverName ?? "N/A"} (${delivery.driverPhone ?? ""})',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                      const Divider(),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Tracking / LR #: ${delivery.trackingNumber ?? "N/A"}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                          Text('Freight: ₹${delivery.freightAmount.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              const Divider(height: 1, color: SemanticColors.border),
               const SizedBox(height: Spacing.md),
-
-              // Items Table
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(Spacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Dispatched Products', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: BrandColors.primary)),
-                      const SizedBox(height: Spacing.sm),
-                      if (delivery.items.isEmpty)
-                        const Text('No line items attached.', style: TextStyle(color: Colors.grey))
-                      else
-                        ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: delivery.items.length,
-                          separatorBuilder: (_, __) => const Divider(),
-                          itemBuilder: (ctx, index) {
-                            final item = delivery.items[index];
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(item.productName ?? 'Product #${item.productId}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                              subtitle: Text('Item ID: ${item.productId}'),
-                              trailing: Text('${item.quantity.toStringAsFixed(0)} pcs', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BrandColors.primary)),
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-                ),
+              _DetailRow(
+                icon: Icons.person_outline,
+                label: 'Customer',
+                value: d.customerName ?? 'Customer #${d.customerId}',
               ),
-              const SizedBox(height: Spacing.lg),
-
-              // Status Change Action Buttons
-              if (delivery.status == 'DRAFT')
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    final repo = ref.read(deliveryRepositoryProvider);
-                    final updated = DeliveryDto(
-                      id: delivery.id,
-                      deliveryNumber: delivery.deliveryNumber,
-                      saleId: delivery.saleId,
-                      customerId: delivery.customerId,
-                      transporterId: delivery.transporterId,
-                      vehicleId: delivery.vehicleId,
-                      driverName: delivery.driverName,
-                      driverPhone: delivery.driverPhone,
-                      trackingNumber: delivery.trackingNumber,
-                      deliveryAddress: delivery.deliveryAddress,
-                      freightAmount: delivery.freightAmount,
-                      deliveryDate: delivery.deliveryDate,
-                      dispatchDate: DateTime.now(),
-                      status: 'DISPATCHED',
-                      items: delivery.items,
-                    );
-                    final res = await repo.updateDelivery(delivery.id, updated);
-                    if (res.isSuccess && context.mounted) {
-                      ref.invalidate(deliveryDetailProvider(deliveryId));
-                      ref.invalidate(deliveryListProvider);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Shipment marked as DISPATCHED! Stock deducted.'), backgroundColor: BrandColors.primary),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.send),
-                  label: const Text('Mark as Dispatched (Deduct Stock)'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1976D2),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-                  ),
-                )
-              else if (delivery.status == 'DISPATCHED')
-                ElevatedButton.icon(
-                  onPressed: () async {
-                    final repo = ref.read(deliveryRepositoryProvider);
-                    final updated = DeliveryDto(
-                      id: delivery.id,
-                      deliveryNumber: delivery.deliveryNumber,
-                      saleId: delivery.saleId,
-                      customerId: delivery.customerId,
-                      transporterId: delivery.transporterId,
-                      vehicleId: delivery.vehicleId,
-                      driverName: delivery.driverName,
-                      driverPhone: delivery.driverPhone,
-                      trackingNumber: delivery.trackingNumber,
-                      deliveryAddress: delivery.deliveryAddress,
-                      freightAmount: delivery.freightAmount,
-                      deliveryDate: delivery.deliveryDate,
-                      dispatchDate: delivery.dispatchDate,
-                      deliveredDate: DateTime.now(),
-                      status: 'DELIVERED',
-                      items: delivery.items,
-                    );
-                    final res = await repo.updateDelivery(delivery.id, updated);
-                    if (res.isSuccess && context.mounted) {
-                      ref.invalidate(deliveryDetailProvider(deliveryId));
-                      ref.invalidate(deliveryListProvider);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Shipment marked as DELIVERED to customer!'), backgroundColor: Color(0xFF2E7D32)),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.done_all),
-                  label: const Text('Confirm Customer Delivery (DELIVERED)'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF2E7D32),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-                  ),
+              const SizedBox(height: Spacing.sm),
+              _DetailRow(
+                icon: Icons.receipt_long_outlined,
+                label: 'Sales Invoice',
+                value: d.invoiceNumber ?? 'Order #${d.saleId}',
+              ),
+              const SizedBox(height: Spacing.sm),
+              _DetailRow(
+                icon: Icons.calendar_today_outlined,
+                label: 'Delivery Date',
+                value: _formatDate(d.deliveryDate),
+              ),
+              if (d.deliveryAddress != null &&
+                  d.deliveryAddress!.trim().isNotEmpty) ...[
+                const SizedBox(height: Spacing.sm),
+                _DetailRow(
+                  icon: Icons.location_on_outlined,
+                  label: 'Destination Address',
+                  value: d.deliveryAddress!.trim(),
                 ),
+              ],
             ],
           ),
-        );
-      },
-    ),
-  ),
-);
+        ),
+        const SizedBox(height: Spacing.md),
+        _SectionCard(
+          title: 'Logistics & Fleet Details',
+          icon: Icons.local_shipping_outlined,
+          child: Column(
+            children: [
+              _DetailRow(
+                icon: Icons.business_outlined,
+                label: 'Transporter',
+                value: d.transporterName ?? 'Direct Company Fleet',
+              ),
+              const SizedBox(height: Spacing.sm),
+              _DetailRow(
+                icon: Icons.directions_car_outlined,
+                label: 'Vehicle Number',
+                value: d.vehicleNumber ?? 'Not assigned',
+              ),
+              const SizedBox(height: Spacing.sm),
+              _DetailRow(
+                icon: Icons.badge_outlined,
+                label: 'Driver',
+                value: [
+                  d.driverName ?? 'Not assigned',
+                  if (d.driverPhone != null && d.driverPhone!.trim().isNotEmpty)
+                    d.driverPhone!.trim(),
+                ].join(' · '),
+              ),
+              if (d.trackingNumber != null &&
+                  d.trackingNumber!.trim().isNotEmpty) ...[
+                const SizedBox(height: Spacing.sm),
+                _DetailRow(
+                  icon: Icons.qr_code_2_outlined,
+                  label: 'Tracking / LR No',
+                  value: d.trackingNumber!.trim(),
+                ),
+              ],
+              const SizedBox(height: Spacing.sm),
+              _DetailRow(
+                icon: Icons.currency_rupee,
+                label: 'Freight Amount',
+                value: '₹${d.freightAmount.toStringAsFixed(2)}',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: Spacing.md),
+        _SectionCard(
+          title: 'Dispatched Items',
+          icon: Icons.inventory_2_outlined,
+          child: d.items.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: Spacing.sm),
+                  child: Text(
+                    'No line items recorded.',
+                    style: TextStyle(color: SemanticColors.textMuted),
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (var i = 0; i < d.items.length; i++) ...[
+                      if (i > 0)
+                        const Divider(height: 16, color: SemanticColors.border),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              d.items[i].productName ??
+                                  'Product #${d.items[i].productId}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color: SemanticColors.text,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: Spacing.sm),
+                          Text(
+                            '${d.items[i].quantity.toStringAsFixed(0)} pcs',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: BrandColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
 }
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.title,
+    required this.icon,
+    required this.child,
+  });
+
+  final String title;
+  final IconData icon;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(Spacing.md),
+      decoration: BoxDecoration(
+        color: SemanticColors.surface,
+        borderRadius: BorderRadius.circular(Radii.md),
+        border: Border.all(color: SemanticColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: BrandColors.primary),
+              const SizedBox(width: Spacing.xs),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: SemanticColors.text,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Spacing.sm),
+          const Divider(height: 1, color: SemanticColors.border),
+          const SizedBox(height: Spacing.sm),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  const _DetailRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Icon(icon, size: 16, color: SemanticColors.textMuted),
+        ),
+        const SizedBox(width: Spacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: SemanticColors.textMuted,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: SemanticColors.text,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color;
+    if (status == 'DELIVERED') {
+      color = SemanticColors.success;
+    } else if (status == 'DISPATCHED') {
+      color = SemanticColors.info;
+    } else if (status == 'CANCELLED') {
+      color = SemanticColors.danger;
+    } else {
+      color = SemanticColors.warning;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(
+          fontSize: FontSizes.caption,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _DeliveryDetailShimmer extends StatelessWidget {
+  const _DeliveryDetailShimmer();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      padding: const EdgeInsets.all(Spacing.md),
+      itemCount: 3,
+      separatorBuilder: (_, __) => const SizedBox(height: Spacing.md),
+      itemBuilder: (_, __) => Container(
+        padding: const EdgeInsets.all(Spacing.md),
+        decoration: BoxDecoration(
+          color: SemanticColors.surface,
+          borderRadius: BorderRadius.circular(Radii.md),
+          border: Border.all(color: SemanticColors.border),
+        ),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ShimmerBox(width: 150, height: 18),
+            SizedBox(height: Spacing.md),
+            ShimmerBox(width: double.infinity, height: 14),
+            SizedBox(height: Spacing.sm),
+            ShimmerBox(width: 220, height: 14),
+          ],
+        ),
+      ),
+    );
+  }
 }

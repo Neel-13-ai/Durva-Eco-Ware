@@ -20,6 +20,13 @@ class WasteReasonDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      'reasonName': reasonName,
+      if (isUpdate) 'isActive': isActive,
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       if (id > 0) 'id': id,

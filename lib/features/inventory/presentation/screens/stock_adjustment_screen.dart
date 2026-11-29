@@ -8,6 +8,7 @@ import 'package:durvaeco/features/inventory/data/models/stock_adjustment_request
 import 'package:durvaeco/features/inventory/data/models/stock_balance_dto.dart';
 import 'package:durvaeco/features/inventory/presentation/widgets/stock_impact_preview.dart';
 import 'package:durvaeco/features/masters/application/providers/master_providers.dart';
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 
 class _QueuedAdjustment {
@@ -192,15 +193,7 @@ class _StockAdjustmentScreenState extends ConsumerState<StockAdjustmentScreen> {
         .firstOrNull;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Adjust Stock / Audit',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
+      appBar: const AppTopBar(title: 'Adjust Stock / Audit'),
       backgroundColor: const Color(0xFFF7F9FA),
       body: SafeArea(
         child: SingleChildScrollView(

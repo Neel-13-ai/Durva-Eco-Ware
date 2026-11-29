@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,49 +52,64 @@ class _ProductionOrderFormScreenState extends ConsumerState<ProductionOrderFormS
     final warehousesAsync = ref.watch(activeWarehousesProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Plan New Production Run'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: const AppTopBar(
+        title: 'Plan New Production Run',
+        subtitle: 'Schedule a BOM manufacturing batch',
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.all(Spacing.md),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
-        ),
-        child: SizedBox(
-          height: 48,
-          child: ElevatedButton(
-            onPressed: formState.formStatus == ProductionFormStatus.submitting
-                ? null
-                : () async {
-                    if (_formKey.currentState?.validate() ?? false) {
-                      formNotifier.setShiftName(_selectedShift);
-                      formNotifier.setNotes(_notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim());
+      backgroundColor: SemanticColors.background,
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(Spacing.md, Spacing.sm, Spacing.md, Spacing.md),
+          decoration: const BoxDecoration(
+            color: SemanticColors.surface,
+            border: Border(top: BorderSide(color: SemanticColors.border)),
+          ),
+          child: SizedBox(
+            height: 50,
+            child: FilledButton.icon(
+              onPressed: formState.formStatus == ProductionFormStatus.submitting
+                  ? null
+                  : () async {
+                      if (_formKey.currentState?.validate() ?? false) {
+                        formNotifier.setShiftName(_selectedShift);
+                        formNotifier.setNotes(_notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim());
 
-                      final ok = await formNotifier.submit();
-                      if (ok && context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Production order created & scheduled!'),
-                            backgroundColor: BrandColors.primary,
-                          ),
-                        );
-                        context.pop();
+                        final ok = await formNotifier.submit();
+                        if (!context.mounted) return;
+                        if (ok) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Production order created & scheduled'),
+                              backgroundColor: SemanticColors.success,
+                            ),
+                          );
+                          context.pop();
+                        } else {
+                          final errMsg = ref.read(productionOrderFormControllerProvider).errorMessage;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Failed: ${errMsg ?? "Unknown error"}'),
+                              backgroundColor: SemanticColors.danger,
+                            ),
+                          );
+                        }
                       }
-                    }
-                  },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: BrandColors.primary,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
+                    },
+              style: FilledButton.styleFrom(
+                backgroundColor: BrandColors.primary,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
+              ),
+              icon: formState.formStatus == ProductionFormStatus.submitting
+                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                  : const Icon(Icons.check_circle_outline_rounded, size: 20),
+              label: Text(
+                formState.formStatus == ProductionFormStatus.submitting ? 'Scheduling...' : 'Create & Schedule Run',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: FontSizes.body),
+              ),
             ),
-            child: formState.formStatus == ProductionFormStatus.submitting
-                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                : const Text('CREATE & SCHEDULE RUN', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           ),
         ),
       ),

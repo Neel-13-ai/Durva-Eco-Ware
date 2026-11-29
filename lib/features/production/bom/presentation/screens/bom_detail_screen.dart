@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,79 +13,107 @@ class BomDetailScreen extends ConsumerWidget {
 
   final int bomId;
 
-  void _confirmDelete(BuildContext context, WidgetRef ref, BomHeaderDto bom) {
-    showDialog<void>(
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref, BomHeaderDto bom) async {
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete BOM Recipe'),
-        content: Text('Are you sure you want to delete BOM recipe "${bom.bomCode}" for "${bom.finishedProductName ?? "Product #${bom.finishedProductId}"}"?'),
+        title: const Text('Delete BOM Recipe?'),
+        content: Text(
+          'BOM recipe "${bom.bomCode}" for "${bom.finishedProductName ?? "Product #${bom.finishedProductId}"}" will be permanently deleted.',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              final ok = await ref.read(bomFormControllerProvider.notifier).delete(bom.id);
-              if (context.mounted) {
-                if (ok) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('BOM recipe "${bom.bomCode}" deleted successfully!'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
-                  context.pop();
-                } else {
-                  final err = ref.read(bomFormControllerProvider).errorMessage ?? 'Failed to delete BOM recipe';
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(err),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
-                }
-              }
-            },
-            child: const Text('Delete'),
+            style: FilledButton.styleFrom(
+              backgroundColor: SemanticColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Recipe'),
           ),
         ],
       ),
     );
+    if (confirmed != true || !context.mounted) return;
+
+    final ok = await ref.read(bomFormControllerProvider.notifier).delete(bom.id);
+    if (!context.mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('BOM recipe "${bom.bomCode}" deleted'),
+          backgroundColor: SemanticColors.success,
+        ),
+      );
+      context.pop();
+    } else {
+      final err = ref.read(bomFormControllerProvider).errorMessage ?? 'Failed to delete BOM recipe';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err),
+          backgroundColor: SemanticColors.danger,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bomAsync = ref.watch(bomDetailProvider(bomId));
+    ref.watch(bomFormControllerProvider);
+    final bom = bomAsync.valueOrNull;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('BOM Recipe Details'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: bom?.bomCode.isNotEmpty == true ? bom!.bomCode : 'BOM Recipe #$bomId',
+        subtitle: bom?.finishedProductName,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Edit BOM Recipe',
-            onPressed: () => context.push('/bom/$bomId/edit'),
-          ),
-          bomAsync.maybeWhen(
-            data: (bom) => bom != null
-                ? IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.white),
-                    tooltip: 'Delete BOM Recipe',
-                    onPressed: () => _confirmDelete(context, ref, bom),
-                  )
-                : const SizedBox.shrink(),
-            orElse: () => const SizedBox.shrink(),
-          ),
+          if (bom != null)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: 'Edit BOM Recipe',
+              onPressed: () => context.push('/bom/$bomId/edit'),
+            ),
         ],
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
-      body: bomAsync.when(
+      backgroundColor: SemanticColors.background,
+      bottomNavigationBar: bom == null
+          ? null
+          : SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(Spacing.md, Spacing.sm, Spacing.md, Spacing.md),
+                decoration: const BoxDecoration(
+                  color: SemanticColors.surface,
+                  border: Border(top: BorderSide(color: SemanticColors.border)),
+                ),
+                child: SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                    label: const Text(
+                      'Delete Recipe',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: SemanticColors.danger,
+                      side: const BorderSide(color: SemanticColors.danger),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Radii.md),
+                      ),
+                    ),
+                    onPressed: () => _confirmDelete(context, ref, bom),
+                  ),
+                ),
+              ),
+            ),
+      body: RefreshIndicator(
+        color: BrandColors.primary,
+        onRefresh: () async => ref.invalidate(bomDetailProvider(bomId)),
+        child: bomAsync.when(
         data: (bom) {
           if (bom == null) {
             return const Center(child: Text('BOM recipe not found'));
@@ -215,7 +244,16 @@ class BomDetailScreen extends ConsumerWidget {
           );
         },
         loading: () => const ShimmerDetailCard(),
-        error: (err, _) => Center(child: Text('Error: $err')),
+        error: (err, _) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.5,
+              child: Center(child: Text('Error: $err')),
+            ),
+          ],
+        ),
+        ),
       ),
     );
   }
@@ -232,10 +270,21 @@ class _InfoRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: Color(0xFF64748B), fontSize: 13)),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: Color(0xFF1E293B))),
+          Text(label, style: const TextStyle(color: SemanticColors.textMuted, fontSize: 13)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+                color: SemanticColors.text,
+              ),
+            ),
+          ),
         ],
       ),
     );

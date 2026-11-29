@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:durvaeco/features/auth/application/auth_providers.dart';
@@ -37,6 +37,10 @@ import 'package:durvaeco/features/sales/presentation/screens/sales_detail_screen
 import 'package:durvaeco/features/sales/presentation/screens/customer_payment_list_screen.dart';
 import 'package:durvaeco/features/sales/presentation/screens/customer_payment_form_screen.dart';
 import 'package:durvaeco/features/sales/presentation/screens/customer_payment_receipt_screen.dart';
+import 'package:durvaeco/features/dispatch/presentation/screens/dispatch_history_screen.dart';
+import 'package:durvaeco/features/dispatch/presentation/screens/pending_dispatch_screen.dart';
+import 'package:durvaeco/features/dispatch/presentation/screens/delivery_detail_screen.dart';
+import 'package:durvaeco/features/dispatch/presentation/screens/delivery_form_screen.dart';
 import 'package:durvaeco/features/masters/presentation/screens/master_entry_hub_screen.dart';
 import 'package:durvaeco/features/masters/presentation/screens/products/product_list_screen.dart';
 import 'package:durvaeco/features/masters/presentation/screens/products/product_form_screen.dart';
@@ -63,7 +67,7 @@ import 'package:durvaeco/features/reports/presentation/screens/reports_hub_scree
 import 'package:durvaeco/features/manufacturing_flow/presentation/screens/manufacturing_flow_screen.dart';
 import 'package:durvaeco/features/notifications/presentation/screens/notifications_screen.dart';
 
-Widget _wrap(Widget child, [Size size = const Size(1280, 800)]) {
+Widget _wrap(Widget child, [Size size = const Size(1280, 800), double textScale = 1.0]) {
   final fakeApi = FakeApi();
   final store = InMemorySecureStore();
   return ProviderScope(
@@ -73,7 +77,10 @@ Widget _wrap(Widget child, [Size size = const Size(1280, 800)]) {
     ],
     child: MaterialApp(
       home: MediaQuery(
-        data: MediaQueryData(size: size),
+        data: MediaQueryData(
+          size: size,
+          textScaler: TextScaler.linear(textScale),
+        ),
         child: SizedBox(
           width: size.width,
           height: size.height,
@@ -87,11 +94,17 @@ Widget _wrap(Widget child, [Size size = const Size(1280, 800)]) {
 void main() {
   final defects = <String>[];
 
-  Future<void> testScreen(WidgetTester tester, String screenName, Widget widget, [Size size = const Size(1280, 800)]) async {
+  Future<void> testScreen(
+    WidgetTester tester,
+    String screenName,
+    Widget widget, [
+    Size size = const Size(1280, 800),
+    double textScale = 1.0,
+  ]) async {
     try {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
-      await tester.pumpWidget(_wrap(widget, size));
+      await tester.pumpWidget(_wrap(widget, size, textScale));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -201,14 +214,45 @@ void main() {
     await testScreen(tester, 'AppSettingsScreen', const AppSettingsScreen());
     await testScreen(tester, 'UserManagementScreen', const UserManagementScreen());
 
+    // Mobile (390x844) + Large Font (1.5x) audit across key menus
+    const mobileSize = Size(390, 844);
+    await testScreen(tester, 'SalesListScreen (Mobile 1.5x)', const SalesListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'SalesFormScreen (Mobile 1.5x)', const SalesFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'SalesDetailScreen (Mobile 1.5x)', const SalesDetailScreen(saleId: 1), mobileSize, 1.5);
+    await testScreen(tester, 'CustomerPaymentListScreen (Mobile 1.5x)', const CustomerPaymentListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'CustomerPaymentFormScreen (Mobile 1.5x)', const CustomerPaymentFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'CustomerPaymentReceiptScreen (Mobile 1.5x)', const CustomerPaymentReceiptScreen(paymentId: 1), mobileSize, 1.5);
+    await testScreen(tester, 'DispatchHistoryScreen (Mobile 1.5x)', const DispatchHistoryScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'PendingDispatchScreen (Mobile 1.5x)', const PendingDispatchScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'DeliveryDetailScreen (Mobile 1.5x)', const DeliveryDetailScreen(deliveryId: 1), mobileSize, 1.5);
+    await testScreen(tester, 'DeliveryFormScreen (Mobile 1.5x)', const DeliveryFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'BomListScreen (Mobile 1.5x)', const BomListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'BomFormScreen (Mobile 1.5x)', const BomFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'BomDetailScreen (Mobile 1.5x)', const BomDetailScreen(bomId: 1), mobileSize, 1.5);
+    await testScreen(tester, 'ProductionOrderListScreen (Mobile 1.5x)', const ProductionOrderListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'ProductionOrderFormScreen (Mobile 1.5x)', const ProductionOrderFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'WasteListScreen (Mobile 1.5x)', const WasteListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'WasteEntryFormScreen (Mobile 1.5x)', const WasteEntryFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'WasteReasonScreen (Mobile 1.5x)', const WasteReasonScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'ExpenseListScreen (Mobile 1.5x)', const ExpenseListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'ExpenseFormScreen (Mobile 1.5x)', const ExpenseFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'ExpenseCategoryScreen (Mobile 1.5x)', const ExpenseCategoryScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'VendorPaymentFormScreen (Mobile 1.5x)', const VendorPaymentFormScreen(purchaseId: 1), mobileSize, 1.5);
+    await testScreen(tester, 'VendorPaymentReceiptScreen (Mobile 1.5x)', const VendorPaymentReceiptScreen(paymentId: 1), mobileSize, 1.5);
+    await testScreen(tester, 'CustomerFormScreen (Mobile 1.5x)', const CustomerFormScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'TransporterListScreen (Mobile 1.5x)', const TransporterListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'VehicleListScreen (Mobile 1.5x)', const VehicleListScreen(), mobileSize, 1.5);
+    await testScreen(tester, 'PaymentMethodScreen (Mobile 1.5x)', const PaymentMethodScreen(), mobileSize, 1.5);
+
     print('\n======================================================');
     print('               DEFECT SCAN RESULTS SUMMARY             ');
     print('======================================================');
-    print('Total Screens Tested: 52');
+    print('Total Screens Tested: 72');
     print('Defects Found: ${defects.length}');
     for (final d in defects) {
       print(' - $d');
     }
     print('======================================================\n');
+    expect(defects, isEmpty, reason: 'Found layout/overflow defects:\n${defects.join('\n')}');
   });
 }

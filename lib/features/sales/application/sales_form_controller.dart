@@ -156,6 +156,13 @@ class SalesFormController extends StateNotifier<SalesFormState> {
 
   Future<bool> submit() async {
     final effectiveWarehouseId = state.warehouseId > 0 ? state.warehouseId : 1;
+    if (state.invoiceNumber.trim().isEmpty) {
+      state = state.copyWith(
+        formStatus: SalesFormStatus.error,
+        failure: const ValidationFailure('Invoice number is required.'),
+      );
+      return false;
+    }
     if (state.customerId <= 0 || state.items.isEmpty) {
       state = state.copyWith(
         formStatus: SalesFormStatus.error,
@@ -176,9 +183,32 @@ class SalesFormController extends StateNotifier<SalesFormState> {
         : await _repository.createSale(dto);
 
     return result.when(
+      success: (saved) {
+        state = state.copyWith(formStatus: SalesFormStatus.success);
+        _ref.invalidate(salesListProvider);
+        if (state.isEditing && state.id != null) {
+          _ref.invalidate(saleDetailProvider(state.id!));
+          _ref.invalidate(salePaymentsProvider(state.id!));
+        } else if (saved.id > 0) {
+          _ref.invalidate(saleDetailProvider(saved.id));
+        }
+        return true;
+      },
+      failure: (failure) {
+        state = state.copyWith(formStatus: SalesFormStatus.error, failure: failure);
+        return false;
+      },
+    );
+  }
+
+  Future<bool> deleteSale(int id) async {
+    state = state.copyWith(formStatus: SalesFormStatus.submitting, failure: null);
+    final result = await _repository.deleteSale(id);
+    return result.when(
       success: (_) {
         state = state.copyWith(formStatus: SalesFormStatus.success);
         _ref.invalidate(salesListProvider);
+        _ref.invalidate(saleDetailProvider(id));
         return true;
       },
       failure: (failure) {

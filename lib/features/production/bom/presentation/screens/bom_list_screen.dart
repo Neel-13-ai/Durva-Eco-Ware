@@ -1,8 +1,10 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:durvaeco/app/theme/tokens.dart';
+import 'package:durvaeco/features/production/bom/application/controllers/bom_form_controller.dart';
 import 'package:durvaeco/features/production/bom/data/models/bom_header_dto.dart';
 import 'package:durvaeco/features/production/bom/application/providers/bom_providers.dart';
 
@@ -16,6 +18,7 @@ class BomListScreen extends ConsumerStatefulWidget {
 class _BomListScreenState extends ConsumerState<BomListScreen> {
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  int? _deletingId;
 
   @override
   void dispose() {
@@ -23,31 +26,83 @@ class _BomListScreenState extends ConsumerState<BomListScreen> {
     super.dispose();
   }
 
+  Future<void> _confirmDelete(BomHeaderDto bom) async {
+    if (_deletingId != null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Delete BOM Recipe?'),
+        content: Text(
+          'Delete BOM recipe "${bom.bomCode}" for "${bom.finishedProductName ?? "Product #${bom.finishedProductId}"}"? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: SemanticColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Delete Recipe'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingId = bom.id);
+    final ok = await ref.read(bomFormControllerProvider.notifier).delete(bom.id);
+    if (ok && mounted) {
+      try {
+        final _ = await ref.refresh(bomsListProvider.future);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() => _deletingId = null);
+
+    final errMsg = ref.read(bomFormControllerProvider).errorMessage;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'BOM recipe "${bom.bomCode}" deleted'
+              : 'Failed to delete: ${errMsg ?? "Unknown error"}',
+        ),
+        backgroundColor: ok ? SemanticColors.success : SemanticColors.danger,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bomsAsync = ref.watch(bomsListProvider);
+    ref.watch(bomFormControllerProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Bill of Materials (BOM)'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: 'Bill of Materials',
+        actions: [
+          AppTopBarAddAction(
+            tooltip: 'Create BOM Recipe',
+            onPressed: () => context.push('/bom/new'),
+          ),
+        ],
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: null,
-        onPressed: () => context.push('/bom/new'),
-        backgroundColor: BrandColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('Create BOM Recipe', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-      ),
+      backgroundColor: SemanticColors.background,
       body: Column(
         children: [
+          if (_deletingId != null)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: BrandColors.primary,
+            ),
           // Search Header
           Container(
             padding: const EdgeInsets.all(Spacing.md),
-            color: Colors.white,
+            color: SemanticColors.surface,
             child: TextField(
               controller: _searchCtrl,
               decoration: InputDecoration(
@@ -62,13 +117,22 @@ class _BomListScreenState extends ConsumerState<BomListScreen> {
                         },
                       )
                     : null,
-                border: const OutlineInputBorder(),
+                filled: true,
+                fillColor: SemanticColors.background,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(Radii.md),
+                  borderSide: const BorderSide(color: SemanticColors.border),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(Radii.md),
+                  borderSide: const BorderSide(color: SemanticColors.border),
+                ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               ),
               onChanged: (v) => setState(() => _searchQuery = v.trim().toLowerCase()),
             ),
           ),
-          const Divider(height: 1),
+          const Divider(height: 1, color: SemanticColors.border),
 
           // List of BOMs
           Expanded(
@@ -117,7 +181,43 @@ class _BomListScreenState extends ConsumerState<BomListScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: Spacing.sm),
                     itemBuilder: (ctx, index) {
                       final bom = filtered[index];
-                      return _BomCard(bom: bom);
+                      final isDeleting = _deletingId == bom.id;
+                      return Dismissible(
+                        key: ValueKey('bom_${bom.id}'),
+                        direction: isDeleting
+                            ? DismissDirection.none
+                            : DismissDirection.startToEnd,
+                        background: Container(
+                          alignment: Alignment.centerLeft,
+                          padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+                          decoration: BoxDecoration(
+                            color: BrandColors.primary,
+                            borderRadius: BorderRadius.circular(Radii.md),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(Icons.edit_outlined, color: Colors.white),
+                              SizedBox(width: Spacing.xs),
+                              Text(
+                                'Edit Recipe',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        confirmDismiss: (_) async {
+                          await context.push('/bom/${bom.id}/edit');
+                          return false;
+                        },
+                        child: _BomCard(
+                          bom: bom,
+                          isDeleting: isDeleting,
+                          onLongPress: () => _confirmDelete(bom),
+                        ),
+                      );
                     },
                   );
                 },
@@ -141,25 +241,37 @@ class _BomListScreenState extends ConsumerState<BomListScreen> {
 }
 
 class _BomCard extends StatelessWidget {
-  const _BomCard({required this.bom});
+  const _BomCard({
+    required this.bom,
+    this.isDeleting = false,
+    this.onLongPress,
+  });
 
   final BomHeaderDto bom;
+  final bool isDeleting;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final isEffective = bom.isEffectiveNow;
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.md),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
-      ),
+    return Material(
+      color: SemanticColors.surface,
+      borderRadius: BorderRadius.circular(Radii.md),
       child: InkWell(
-        onTap: () => context.push('/bom/${bom.id}'),
+        onTap: isDeleting ? null : () => context.push('/bom/${bom.id}'),
+        onLongPress: isDeleting ? null : onLongPress,
         borderRadius: BorderRadius.circular(Radii.md),
-        child: Padding(
+        child: Container(
           padding: const EdgeInsets.all(Spacing.md),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.md),
+            border: Border.all(
+              color: isDeleting
+                  ? SemanticColors.danger.withValues(alpha: 0.4)
+                  : SemanticColors.border,
+            ),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -168,19 +280,23 @@ class _BomCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: isEffective ? const Color(0xFFE8F5E9) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(Radii.sm),
+                      color: isEffective
+                          ? SemanticColors.success.withValues(alpha: 0.12)
+                          : SemanticColors.background,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      isEffective ? 'ACTIVE RECIPE' : 'INACTIVE / DRAFT',
+                      isEffective ? 'ACTIVE' : 'INACTIVE',
                       style: TextStyle(
-                        color: isEffective ? const Color(0xFF2E7D32) : const Color(0xFF64748B),
-                        fontWeight: FontWeight.bold,
+                        color: isEffective
+                            ? SemanticColors.success
+                            : SemanticColors.textMuted,
+                        fontWeight: FontWeight.w700,
                         fontSize: 10,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
@@ -189,48 +305,104 @@ class _BomCard extends StatelessWidget {
                     ),
                     child: Text(
                       'v${bom.versionNo}',
-                      style: const TextStyle(color: BrandColors.primary, fontWeight: FontWeight.bold, fontSize: 11),
+                      style: const TextStyle(
+                        color: BrandColors.primary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    bom.bomCode,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF64748B), fontSize: 13),
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(
+                    child: Text(
+                      bom.bomCode,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: SemanticColors.textMuted,
+                        fontSize: 13,
+                      ),
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               Text(
                 bom.finishedProductName ?? 'Finished Good #${bom.finishedProductId}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF1E293B)),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: SemanticColors.text,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
-                'Batch Size: ${bom.batchSize.toStringAsFixed(0)} ${bom.finishedProductUnit ?? "Units"} • Components: ${bom.componentCount}',
-                style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                isDeleting
+                    ? 'Deleting recipe...'
+                    : 'Batch: ${bom.batchSize.toStringAsFixed(0)} ${bom.finishedProductUnit ?? "Units"} · ${bom.componentCount} components',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDeleting
+                      ? SemanticColors.danger
+                      : SemanticColors.textMuted,
+                ),
               ),
-              const Divider(height: 16),
+              const Divider(height: 16, color: SemanticColors.border),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Total Batch Cost', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                      Text('₹${bom.totalBatchCost.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Batch Cost',
+                          style: TextStyle(fontSize: 11, color: SemanticColors.textMuted),
+                        ),
+                        Text(
+                          '₹${bom.totalBatchCost.toStringAsFixed(2)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: SemanticColors.text,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Cost / Unit', style: TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-                      Text(
-                        '₹${bom.costPerUnit.toStringAsFixed(3)}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: BrandColors.primary),
-                      ),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Cost / Unit',
+                          style: TextStyle(fontSize: 11, color: SemanticColors.textMuted),
+                        ),
+                        Text(
+                          '₹${bom.costPerUnit.toStringAsFixed(3)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: BrandColors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const Icon(Icons.arrow_forward_ios, size: 14, color: Color(0xFF94A3B8)),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: SemanticColors.textMuted,
+                  ),
                 ],
               ),
             ],

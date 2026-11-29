@@ -16,23 +16,8 @@ final activeWasteReasonsProvider = FutureProvider<List<WasteReasonDto>>((ref) as
   final repo = ref.watch(wasteRepositoryProvider);
   final result = await repo.listReasons(includeInactive: false);
   return result.when(
-    success: (list) {
-      if (list.isNotEmpty) return list;
-      return const [
-        WasteReasonDto(id: 1, reasonName: 'Thermoforming Mold Flashing / Offcuts'),
-        WasteReasonDto(id: 2, reasonName: 'Pulp Density & Slurry Imperfections'),
-        WasteReasonDto(id: 3, reasonName: 'Edge Trimming & Die-Cutting Tears'),
-        WasteReasonDto(id: 4, reasonName: 'Thermal Scorching & Discoloration'),
-        WasteReasonDto(id: 5, reasonName: 'Packaging & Warehouse Handling Drop'),
-      ];
-    },
-    failure: (_) => const [
-      WasteReasonDto(id: 1, reasonName: 'Thermoforming Mold Flashing / Offcuts'),
-      WasteReasonDto(id: 2, reasonName: 'Pulp Density & Slurry Imperfections'),
-      WasteReasonDto(id: 3, reasonName: 'Edge Trimming & Die-Cutting Tears'),
-      WasteReasonDto(id: 4, reasonName: 'Thermal Scorching & Discoloration'),
-      WasteReasonDto(id: 5, reasonName: 'Packaging & Warehouse Handling Drop'),
-    ],
+    success: (list) => list,
+    failure: (f) => throw Exception(f.message),
   );
 });
 

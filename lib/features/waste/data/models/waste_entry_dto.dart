@@ -171,6 +171,26 @@ class WasteEntryDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      if (wasteNumber.isNotEmpty && !wasteNumber.startsWith('AUTO'))
+        'wasteNumber': wasteNumber,
+      'wasteDate': wasteDate.toIso8601String(),
+      'warehouseId': warehouseId,
+      'productId': productId,
+      'wasteReasonId': wasteReasonId,
+      'quantity': quantity,
+      'unitCost': unitCost,
+      if (productionOrderId != null && productionOrderId! > 0)
+        'productionOrderId': productionOrderId,
+      if (batchNo != null && batchNo!.trim().isNotEmpty)
+        'batchNo': batchNo!.trim(),
+      'disposalMethod': disposalMethod.toApiValue(),
+      if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+      if (!isUpdate) 'createdBy': int.tryParse(createdBy ?? '') ?? 1,
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       if (id > 0) 'id': id,

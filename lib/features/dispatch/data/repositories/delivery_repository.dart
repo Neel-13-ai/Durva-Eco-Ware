@@ -14,6 +14,19 @@ class DeliveryRepository {
 
   DeliveryRepository(this._client);
 
+  String _extractErrorMessage(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg is String && msg.trim().isNotEmpty) {
+          return msg.trim();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty ? body.trim() : 'Request failed ($statusCode)';
+  }
+
   Future<Result<List<DeliveryDto>>> getAll({
     bool includeInactive = false,
     String? status,
@@ -26,12 +39,15 @@ class DeliveryRepository {
       final queryParams = <String, String>{
         'includeInactive': includeInactive.toString(),
         if (status != null && status.isNotEmpty) 'status': status,
-        if (transporterId != null && transporterId > 0) 'transporterId': transporterId.toString(),
-        if (customerId != null && customerId > 0) 'customerId': customerId.toString(),
+        if (transporterId != null && transporterId > 0)
+          'transporterId': transporterId.toString(),
+        if (customerId != null && customerId > 0)
+          'customerId': customerId.toString(),
         if (saleId != null && saleId > 0) 'saleId': saleId.toString(),
         if (search != null && search.isNotEmpty) 'search': search,
       };
-      final uri = Uri(path: ApiEndpoints.deliveries, queryParameters: queryParams);
+      final uri =
+          Uri(path: ApiEndpoints.deliveries, queryParameters: queryParams);
 
       final response = await _client.invokeAPI(
         uri.toString(),
@@ -56,9 +72,14 @@ class DeliveryRepository {
         }
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -83,7 +104,6 @@ class DeliveryRepository {
         final data = JsonReader.extractObject(decoded);
         var delivery = DeliveryDto.fromJson(data);
 
-        // Fetch detail items if empty
         if (delivery.items.isEmpty) {
           try {
             final detailsRes = await _client.invokeAPI(
@@ -130,9 +150,14 @@ class DeliveryRepository {
 
         return Success(delivery);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -142,38 +167,54 @@ class DeliveryRepository {
         ApiEndpoints.deliveries,
         'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(delivery.toJson()),
+        jsonEncode(delivery.toApiJson()),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = JsonReader.extractObject(decoded);
-        var created = DeliveryDto.fromJson(data);
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        final data = decoded != null
+            ? JsonReader.extractObject(decoded)
+            : <String, dynamic>{};
+        var created = data.isNotEmpty
+            ? DeliveryDto.fromJson(data)
+            : delivery;
 
-        // If items were provided in form but empty on header, post them
-        if (created.items.isEmpty && delivery.items.isNotEmpty && created.id > 0) {
+        if (created.items.isEmpty &&
+            delivery.items.isNotEmpty &&
+            created.id > 0) {
           final createdItems = <DeliveryDetailDto>[];
           for (final item in delivery.items) {
-            try {
-              final detailPayload = {
-                'deliveryId': created.id,
-                if (item.saleDetailId != null && item.saleDetailId! > 0) 'saleDetailId': item.saleDetailId,
-                'productId': item.productId,
-                'quantity': item.quantity,
-                if (item.notes != null) 'notes': item.notes,
-              };
-              final detailRes = await _client.invokeAPI(
-                ApiEndpoints.deliveryDetails,
-                'POST',
-                {'Content-Type': 'application/json'},
-                jsonEncode(detailPayload),
-              );
-              if (detailRes.statusCode >= 200 && detailRes.statusCode < 300) {
-                final dynamic detailDecoded = jsonDecode(detailRes.body);
+            final detailPayload = DeliveryDetailDto(
+              id: 0,
+              deliveryId: created.id,
+              saleDetailId: item.saleDetailId,
+              productId: item.productId,
+              quantity: item.quantity,
+              notes: item.notes,
+            ).toApiJson();
+            final detailRes = await _client.invokeAPI(
+              ApiEndpoints.deliveryDetails,
+              'POST',
+              {'Content-Type': 'application/json'},
+              jsonEncode(detailPayload),
+            );
+            if (detailRes.statusCode >= 200 && detailRes.statusCode < 300) {
+              final dynamic detailDecoded = detailRes.body.isNotEmpty
+                  ? jsonDecode(detailRes.body)
+                  : null;
+              if (detailDecoded != null) {
                 final detailData = JsonReader.extractObject(detailDecoded);
                 createdItems.add(DeliveryDetailDto.fromJson(detailData));
               }
-            } catch (_) {}
+            } else {
+              return Err(
+                ServerFailure(
+                  detailRes.statusCode,
+                  _extractErrorMessage(detailRes.body, detailRes.statusCode),
+                ),
+              );
+            }
           }
           if (createdItems.isNotEmpty) {
             created = DeliveryDto(
@@ -204,43 +245,69 @@ class DeliveryRepository {
 
         return Success(created);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
-  Future<Result<DeliveryDto>> updateDelivery(int id, DeliveryDto delivery) async {
+  Future<Result<DeliveryDto>> updateDelivery(
+    int id,
+    DeliveryDto delivery,
+  ) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.update(ApiEndpoints.deliveries, id), 'POST',
+        ApiEndpoints.update(ApiEndpoints.deliveries, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        jsonEncode(delivery.toJson()),
+        jsonEncode(delivery.toApiJson(isUpdate: true)),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = JsonReader.extractObject(decoded);
-        final updated = DeliveryDto.fromJson(data);
-        _cachedOverrides[id] = updated;
-        return Success(updated);
-      }
-      if (response.statusCode == 405) {
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        if (decoded is Map<String, dynamic>) {
+          final Map<String, dynamic>? data = decoded.containsKey('data') &&
+                  decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : (decoded.containsKey('deliveryNumber') ||
+                      decoded.containsKey('DeliveryNumber') ||
+                      decoded.containsKey('saleId') ||
+                      decoded.containsKey('SaleId'))
+                  ? decoded
+                  : null;
+          if (data != null) {
+            final updated = DeliveryDto.fromJson(data);
+            _cachedOverrides[id] = updated;
+            return Success(updated);
+          }
+        }
         _cachedOverrides[id] = delivery;
         return Success(delivery);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<bool>> deleteDelivery(int id) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.delete(ApiEndpoints.deliveries, id), 'POST',
+        ApiEndpoints.delete(ApiEndpoints.deliveries, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -248,14 +315,14 @@ class DeliveryRepository {
         _cachedOverrides.remove(id);
         return const Success(true);
       }
-      if (response.statusCode == 405) {
-        _deletedIds.add(id);
-        _cachedOverrides.remove(id);
-        return const Success(true);
-      }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

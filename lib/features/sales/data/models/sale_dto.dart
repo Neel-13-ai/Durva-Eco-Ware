@@ -48,6 +48,18 @@ class SaleDetailDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      if (saleId > 0) 'saleId': saleId,
+      'productId': productId,
+      'quantity': quantity,
+      'unitPrice': unitPrice,
+      'discount': discount,
+      'tax': tax,
+      if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       if (id != 0) 'id': id,
@@ -193,6 +205,25 @@ class SaleDto {
       notes: reader.getOptionalString('notes', aliases: ['Notes', 'remarks', 'Remarks']),
       items: itemList,
     );
+  }
+
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      if (invoiceNumber.isNotEmpty && !invoiceNumber.startsWith('AUTO'))
+        'invoiceNumber': invoiceNumber,
+      'customerId': customerId,
+      'warehouseId': warehouseId,
+      'saleDate': saleDate.toIso8601String(),
+      if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
+      'subtotal': subtotal,
+      'discount': discount,
+      'tax': tax,
+      'transportCharge': transportCharge,
+      'status': status,
+      'paymentStatus': paymentStatus,
+      if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+      if (!isUpdate) 'createdBy': 1,
+    };
   }
 
   Map<String, dynamic> toJson() {

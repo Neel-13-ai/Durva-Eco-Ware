@@ -25,14 +25,21 @@ import 'package:durvaeco/features/masters/presentation/screens/sequences/sequenc
 import 'package:durvaeco/features/masters/presentation/screens/units/unit_screen.dart';
 import 'package:durvaeco/features/masters/presentation/screens/warehouses/warehouse_screen.dart';
 
+import 'package:durvaeco/features/partners/presentation/screens/customers/customer_detail_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/customers/customer_form_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/customers/customer_list_screen.dart';
+import 'package:durvaeco/features/partners/data/models/payment_method_dto.dart';
+import 'package:durvaeco/features/partners/presentation/screens/payment_methods/payment_method_detail_screen.dart';
+import 'package:durvaeco/features/partners/presentation/screens/payment_methods/payment_method_form_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/payment_methods/payment_method_screen.dart';
+import 'package:durvaeco/features/partners/presentation/screens/suppliers/supplier_detail_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/suppliers/supplier_form_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/suppliers/supplier_list_screen.dart';
 import 'package:durvaeco/features/partners/data/models/vehicle_dto.dart';
+import 'package:durvaeco/features/partners/presentation/screens/transporters/transporter_detail_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/transporters/transporter_form_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/transporters/transporter_list_screen.dart';
+import 'package:durvaeco/features/partners/presentation/screens/vehicles/vehicle_detail_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/vehicles/vehicle_form_screen.dart';
 import 'package:durvaeco/features/partners/presentation/screens/vehicles/vehicle_list_screen.dart';
 
@@ -64,6 +71,7 @@ import 'package:durvaeco/features/waste/presentation/screens/waste_list_screen.d
 import 'package:durvaeco/features/waste/presentation/screens/waste_entry_form_screen.dart';
 import 'package:durvaeco/features/waste/presentation/screens/waste_reason_screen.dart';
 
+import 'package:durvaeco/features/sales/data/models/sale_dto.dart';
 import 'package:durvaeco/features/sales/presentation/screens/sales_list_screen.dart';
 import 'package:durvaeco/features/sales/presentation/screens/sales_form_screen.dart';
 import 'package:durvaeco/features/sales/presentation/screens/sales_detail_screen.dart';
@@ -286,6 +294,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/suppliers/:id',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          return RouteGuard(child: SupplierDetailScreen(supplierId: id));
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: '/partners/suppliers/:id/edit',
         builder: (context, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
@@ -301,6 +317,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         path: '/partners/customers/new',
         builder: (context, state) => const RouteGuard(child: CustomerFormScreen()),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/customers/:id',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          return RouteGuard(child: CustomerDetailScreen(customerId: id));
+        },
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
@@ -322,6 +346,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/transporters/:id',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          return RouteGuard(child: TransporterDetailScreen(transporterId: id));
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: '/partners/transporters/:id/edit',
         builder: (context, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
@@ -340,6 +372,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/vehicles/:id',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          return RouteGuard(child: VehicleDetailScreen(vehicleId: id));
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
         path: '/partners/vehicles/:id/edit',
         builder: (context, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
@@ -351,6 +391,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         path: '/partners/payment-methods',
         builder: (context, state) => const RouteGuard(child: PaymentMethodScreen()),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/payment-methods/new',
+        builder: (context, state) => const RouteGuard(child: PaymentMethodFormScreen()),
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/payment-methods/:id',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          return RouteGuard(child: PaymentMethodDetailScreen(methodId: id));
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/partners/payment-methods/:id/edit',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          final method = state.extra is PaymentMethodDto
+              ? state.extra as PaymentMethodDto
+              : null;
+          return RouteGuard(
+            child: PaymentMethodFormScreen(methodId: id, initialMethod: method),
+          );
+        },
       ),
 
       // Purchasing Detail & Action Routes (Epic #04)
@@ -540,7 +606,21 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/sales/:id',
         builder: (context, state) {
           final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
-          return RouteGuard(child: SalesDetailScreen(saleId: id));
+          final sale = state.extra is SaleDto ? state.extra as SaleDto : null;
+          return RouteGuard(
+            child: SalesDetailScreen(saleId: id, initialSale: sale),
+          );
+        },
+      ),
+      GoRoute(
+        parentNavigatorKey: _rootNavigatorKey,
+        path: '/sales/:id/edit',
+        builder: (context, state) {
+          final id = int.tryParse(state.pathParameters['id'] ?? '') ?? 0;
+          final sale = state.extra is SaleDto ? state.extra as SaleDto : null;
+          return RouteGuard(
+            child: SalesFormScreen(saleId: id, existingSale: sale),
+          );
         },
       ),
 

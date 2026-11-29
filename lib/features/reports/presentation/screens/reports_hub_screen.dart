@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:durvaeco/app/theme/tokens.dart';
 import 'package:durvaeco/features/reports/application/reports_providers.dart';
+import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ReportsHubScreen extends ConsumerStatefulWidget {
   const ReportsHubScreen({super.key});
@@ -10,7 +11,8 @@ class ReportsHubScreen extends ConsumerStatefulWidget {
   ConsumerState<ReportsHubScreen> createState() => _ReportsHubScreenState();
 }
 
-class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with SingleTickerProviderStateMixin {
+class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
   @override
@@ -25,6 +27,155 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with Single
     super.dispose();
   }
 
+  Widget _buildSummaryStrip(List<(String, String, Color)> metrics) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: SemanticColors.surface,
+        border: Border(bottom: BorderSide(color: SemanticColors.border)),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < metrics.length; i++) ...[
+            if (i > 0)
+              Container(width: 1, height: 48, color: SemanticColors.border),
+            Expanded(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      metrics[i].$1,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: SemanticColors.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        metrics[i].$2,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: metrics[i].$3,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(
+          height: MediaQuery.of(context).size.height * 0.55,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 44, color: SemanticColors.textMuted),
+                  const SizedBox(height: Spacing.sm),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: SemanticColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: SemanticColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildErrorState({
+    required String title,
+    required Object error,
+    required VoidCallback onRetry,
+  }) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(
+          height: MediaQuery.of(context).size.height * 0.55,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.cloud_off_outlined,
+                    size: 42,
+                    color: SemanticColors.textMuted,
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: SemanticColors.text,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    error.toString(),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: SemanticColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.md),
+                  OutlinedButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -33,17 +184,6 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with Single
         backgroundColor: BrandColors.primary,
         foregroundColor: Colors.white,
         elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.download),
-            tooltip: 'Export Analytics',
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Exporting report to CSV... Download complete.'), backgroundColor: BrandColors.primary),
-              );
-            },
-          ),
-        ],
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
@@ -59,7 +199,7 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with Single
           ],
         ),
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
+      backgroundColor: SemanticColors.background,
       body: TabBarView(
         controller: _tabController,
         children: [
@@ -79,54 +219,118 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with Single
       child: stockAsync.when(
         data: (rows) {
           if (rows.isEmpty) {
-            return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                SizedBox(
-                  height: MediaQuery.of(context).size.height * 0.5,
-                  child: const Center(child: Text('No stock data available')),
-                ),
-              ],
+            return _buildEmptyState(
+              icon: Icons.inventory_2_outlined,
+              title: 'No stock balances yet',
+              subtitle:
+                  'Stock valuation will appear here once inventory balances are recorded.',
             );
           }
-          return ListView.separated(
+          final totalVal = rows.fold(0.0, (s, r) => s + r.totalValuation);
+          final totalQty = rows.fold(0.0, (s, r) => s + r.totalQuantity);
+          final lowCount = rows.fold(0, (s, r) => s + r.lowStockCount);
+
+          return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(Spacing.md),
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: Spacing.sm),
-            itemBuilder: (ctx, index) {
-              final r = rows[index];
-              return Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+            padding: const EdgeInsets.only(bottom: Spacing.xl),
+            children: [
+              _buildSummaryStrip([
+                (
+                  'Total Value',
+                  '₹${totalVal.toStringAsFixed(0)}',
+                  BrandColors.primary,
                 ),
-                child: ListTile(
-                  title: Text(r.categoryName, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Items: ${r.itemCount} • Low Stock Alert: ${r.lowStockCount}'),
-                  trailing: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text('₹${r.totalValuation.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: BrandColors.primary)),
-                      Text('${r.totalQuantity.toStringAsFixed(0)} units', style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                    ],
-                  ),
+                ('Total Units', totalQty.toStringAsFixed(0), SemanticColors.info),
+                (
+                  'Low Stock',
+                  '$lowCount',
+                  lowCount > 0 ? SemanticColors.danger : SemanticColors.success,
                 ),
-              );
-            },
+              ]),
+              const SizedBox(height: Spacing.md),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(height: Spacing.sm),
+                  itemBuilder: (ctx, index) {
+                    final r = rows[index];
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: SemanticColors.surface,
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        border: Border.all(color: SemanticColors.border),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.categoryName,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: SemanticColors.text,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Items: ${r.itemCount} • Low Stock: ${r.lowStockCount}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: SemanticColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '₹${r.totalValuation.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: BrandColors.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${r.totalQuantity.toStringAsFixed(0)} units',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: SemanticColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator(color: BrandColors.primary)),
-        error: (err, _) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            SizedBox(
-              height: MediaQuery.of(context).size.height * 0.5,
-              child: Center(child: Text('Error: $err')),
-            ),
-          ],
+        loading: () => const ShimmerList(itemCount: 6, cardHeight: 74),
+        error: (err, _) => _buildErrorState(
+          title: 'Unable to load stock report',
+          error: err,
+          onRetry: () => ref.invalidate(stockSummaryReportProvider),
         ),
       ),
     );
@@ -140,82 +344,122 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with Single
       child: prodAsync.when(
         data: (rows) {
           if (rows.isEmpty) {
-            return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                SizedBox(
-                  height: MediaQuery.of(context).size.height * 0.5,
-                  child: const Center(child: Text('No production summary data')),
-                ),
-              ],
+            return _buildEmptyState(
+              icon: Icons.precision_manufacturing_outlined,
+              title: 'No production orders yet',
+              subtitle:
+                  'Production yield and output metrics will appear once orders are logged.',
             );
           }
-          return ListView.separated(
+          final planned = rows.fold(0.0, (s, r) => s + r.plannedQty);
+          final good = rows.fold(0.0, (s, r) => s + r.goodQty);
+
+          return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(Spacing.md),
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: Spacing.sm),
-            itemBuilder: (ctx, index) {
-              final r = rows[index];
-              return Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(Spacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            padding: const EdgeInsets.only(bottom: Spacing.xl),
+            children: [
+              _buildSummaryStrip([
+                ('Orders', '${rows.length}', SemanticColors.info),
+                ('Planned', planned.toStringAsFixed(0), SemanticColors.text),
+                ('Good Output', good.toStringAsFixed(0), SemanticColors.success),
+              ]),
+              const SizedBox(height: Spacing.md),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(height: Spacing.sm),
+                  itemBuilder: (ctx, index) {
+                    final r = rows[index];
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: SemanticColors.surface,
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        border: Border.all(color: SemanticColors.border),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Text(
-                              r.orderNumber,
-                              style: const TextStyle(fontWeight: FontWeight.bold, color: BrandColors.primary),
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  r.orderNumber.isNotEmpty
+                                      ? r.orderNumber
+                                      : 'Production Order',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                    color: BrandColors.primary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: SemanticColors.success
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(Radii.sm),
+                                ),
+                                child: Text(
+                                  '${r.yieldPercentage.toStringAsFixed(1)}% Yield',
+                                  style: const TextStyle(
+                                    color: SemanticColors.success,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(4)),
-                            child: Text('${r.yieldPercentage.toStringAsFixed(1)}% YIELD', style: const TextStyle(color: Color(0xFF2E7D32), fontWeight: FontWeight.bold, fontSize: 10)),
+                          const SizedBox(height: 4),
+                          Text(
+                            r.productName,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              color: SemanticColors.text,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Planned: ${r.plannedQty.toStringAsFixed(0)} • Good: ${r.goodQty.toStringAsFixed(0)} • Rejects: ${r.rejectQty.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: SemanticColors.textMuted,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(r.productName, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Planned: ${r.plannedQty.toStringAsFixed(0)} | Good: ${r.goodQty.toStringAsFixed(0)} | Rejects: ${r.rejectQty.toStringAsFixed(0)}',
-                              style: const TextStyle(fontSize: 12, color: Colors.grey),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
+              ),
+            ],
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator(color: BrandColors.primary)),
-        error: (err, _) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            SizedBox(
-              height: MediaQuery.of(context).size.height * 0.5,
-              child: Center(child: Text('Error: $err')),
-            ),
-          ],
+        loading: () => const ShimmerList(itemCount: 6, cardHeight: 88),
+        error: (err, _) => _buildErrorState(
+          title: 'Unable to load production report',
+          error: err,
+          onRetry: () => ref.invalidate(productionSummaryReportProvider),
         ),
       ),
     );
@@ -229,47 +473,109 @@ class _ReportsHubScreenState extends ConsumerState<ReportsHubScreen> with Single
       child: salesAsync.when(
         data: (rows) {
           if (rows.isEmpty) {
-            return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                SizedBox(
-                  height: MediaQuery.of(context).size.height * 0.5,
-                  child: const Center(child: Text('No sales summary data')),
-                ),
-              ],
+            return _buildEmptyState(
+              icon: Icons.point_of_sale_outlined,
+              title: 'No sales invoices yet',
+              subtitle:
+                  'Sales revenue and outstanding balances will appear once invoices are created.',
             );
           }
-          return ListView.separated(
+          final totalRevenue = rows.fold(0.0, (s, r) => s + r.grandTotal);
+          final totalBalance =
+              rows.fold(0.0, (s, r) => s + r.outstandingBalance);
+
+          return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(Spacing.md),
-            itemCount: rows.length,
-            separatorBuilder: (_, __) => const SizedBox(height: Spacing.sm),
-            itemBuilder: (ctx, index) {
-              final r = rows[index];
-              return Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+            padding: const EdgeInsets.only(bottom: Spacing.xl),
+            children: [
+              _buildSummaryStrip([
+                ('Invoices', '${rows.length}', SemanticColors.info),
+                (
+                  'Revenue',
+                  '₹${totalRevenue.toStringAsFixed(0)}',
+                  BrandColors.primary,
                 ),
-                child: ListTile(
-                  title: Text(r.periodOrCustomer, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Invoices: ${r.invoiceCount} • Balance: ₹${r.outstandingBalance.toStringAsFixed(2)}'),
-                  trailing: Text('₹${r.grandTotal.toStringAsFixed(2)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: BrandColors.primary)),
+                (
+                  'Balance',
+                  '₹${totalBalance.toStringAsFixed(0)}',
+                  totalBalance > 0
+                      ? SemanticColors.warning
+                      : SemanticColors.success,
                 ),
-              );
-            },
+              ]),
+              const SizedBox(height: Spacing.md),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(height: Spacing.sm),
+                  itemBuilder: (ctx, index) {
+                    final r = rows[index];
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: SemanticColors.surface,
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        border: Border.all(color: SemanticColors.border),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  r.periodOrCustomer,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: SemanticColors.text,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Invoices: ${r.invoiceCount} • Balance: ₹${r.outstandingBalance.toStringAsFixed(2)}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: SemanticColors.textMuted,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '₹${r.grandTotal.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: BrandColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           );
         },
-        loading: () => const Center(child: CircularProgressIndicator(color: BrandColors.primary)),
-        error: (err, _) => ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            SizedBox(
-              height: MediaQuery.of(context).size.height * 0.5,
-              child: Center(child: Text('Error: $err')),
-            ),
-          ],
+        loading: () => const ShimmerList(itemCount: 6, cardHeight: 74),
+        error: (err, _) => _buildErrorState(
+          title: 'Unable to load sales report',
+          error: err,
+          onRetry: () => ref.invalidate(salesSummaryReportProvider),
         ),
       ),
     );

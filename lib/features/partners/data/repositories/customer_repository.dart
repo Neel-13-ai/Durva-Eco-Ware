@@ -13,6 +13,19 @@ class CustomerRepository {
   final Map<int, CustomerDto> _cachedOverrides = {};
   final Set<int> _deletedIds = {};
 
+  String _extractErrorMessage(int statusCode, String body) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          return msg.toString();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty ? body : 'Request failed (HTTP $statusCode)';
+  }
+
   Future<Result<List<CustomerDto>>> getAll({
     bool includeInactive = false,
     String? search,
@@ -47,9 +60,12 @@ class CustomerRepository {
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -75,9 +91,12 @@ class CustomerRepository {
         final customer = CustomerDto.fromJson(data);
         return Success(_cachedOverrides[id] ?? customer);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -105,46 +124,65 @@ class CustomerRepository {
         }
         return Success(customer);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<CustomerDto>> update(int id, CustomerDto customer) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.update(ApiEndpoints.customers, id), 'POST',
+        ApiEndpoints.update(ApiEndpoints.customers, id),
+        'POST',
         {'Content-Type': 'application/json'},
         jsonEncode(customer.toApiJson(isUpdate: true)),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final dynamic decoded = jsonDecode(response.body);
-        final data = JsonReader.extractObject(decoded);
-        final updated = CustomerDto.fromJson(data);
+        if (decoded is Map<String, dynamic>) {
+          final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
+              ? decoded['data'] as Map<String, dynamic>
+              : decoded;
+          if (data.containsKey('customerName') ||
+              data.containsKey('CustomerName') ||
+              data.containsKey('name')) {
+            final updated = CustomerDto.fromJson(data);
+            _cachedOverrides[id] = updated;
+            return Success(updated);
+          }
+        }
+        final updated = customer.copyWith(id: id);
         _cachedOverrides[id] = updated;
         return Success(updated);
       }
 
       // If IIS server blocks PUT with 405 (IIS WebDAV), maintain state in local cache
-      if (response.statusCode == 405 || response.statusCode == 404) {
+      if (response.statusCode == 405) {
         _cachedOverrides[id] = customer;
         return Success(customer);
       }
 
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<bool>> delete(int id) async {
     try {
       final response = await _client.invokeAPI(
-        ApiEndpoints.delete(ApiEndpoints.customers, id), 'POST',
+        ApiEndpoints.delete(ApiEndpoints.customers, id),
+        'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -160,9 +198,12 @@ class CustomerRepository {
         return const Success(true);
       }
 
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(ServerFailure(
+        response.statusCode,
+        _extractErrorMessage(response.statusCode, response.body),
+      ));
     } catch (e) {
-      return Err(UnknownFailure(e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

@@ -4,6 +4,7 @@ import 'package:durvaeco/features/dispatch/application/dispatch_providers.dart';
 import 'package:durvaeco/features/dispatch/data/models/delivery_dto.dart';
 import 'package:durvaeco/features/dispatch/data/repositories/delivery_repository.dart';
 import 'package:durvaeco/features/partners/data/models/vehicle_dto.dart';
+import 'package:durvaeco/features/sales/application/sales_providers.dart';
 import 'package:durvaeco/features/sales/data/models/sale_dto.dart';
 
 enum DeliveryFormStatus { initial, submitting, success, error }
@@ -134,7 +135,7 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
   void initForCreate() {
     state = DeliveryFormState(
       deliveryDate: DateTime.now(),
-      deliveryNumber: 'DEL-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+      deliveryNumber: '',
     );
   }
 
@@ -151,13 +152,43 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
         .toList();
 
     state = DeliveryFormState(
-      deliveryNumber: 'DEL-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+      deliveryNumber: state.deliveryNumber,
       saleId: sale.id,
       customerId: sale.customerId,
       deliveryDate: DateTime.now(),
       items: deliveryItems,
       freightAmount: sale.transportCharge,
       notes: 'Fulfillment for Invoice ${sale.invoiceNumber}',
+    );
+
+    if (deliveryItems.isEmpty && sale.id > 0) {
+      _loadSaleItems(sale.id);
+    }
+  }
+
+  Future<void> _loadSaleItems(int saleId) async {
+    final result = await _ref.read(salesRepositoryProvider).getById(saleId);
+    result.when(
+      success: (fullSale) {
+        if (state.saleId != saleId) return;
+        final fetchedItems = fullSale.items
+            .map((i) => DeliveryDetailDto(
+                  id: 0,
+                  deliveryId: 0,
+                  saleDetailId: i.id,
+                  productId: i.productId,
+                  productName: i.productName,
+                  quantity: i.quantity,
+                ))
+            .toList();
+        if (fetchedItems.isNotEmpty) {
+          state = state.copyWith(
+            items: fetchedItems,
+            customerId: state.customerId > 0 ? state.customerId : fullSale.customerId,
+          );
+        }
+      },
+      failure: (_) {},
     );
   }
 
@@ -250,6 +281,10 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
   void reset() => state = const DeliveryFormState();
 
   Future<bool> submit() async {
+    if (state.saleId > 0 && state.items.isEmpty) {
+      await _loadSaleItems(state.saleId);
+    }
+
     if (state.saleId <= 0 || state.customerId <= 0 || state.items.isEmpty) {
       state = state.copyWith(
         formStatus: DeliveryFormStatus.error,
@@ -266,9 +301,32 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
         : await _repository.createDelivery(dto);
 
     return result.when(
+      success: (saved) {
+        state = state.copyWith(formStatus: DeliveryFormStatus.success);
+        _ref.invalidate(deliveryListProvider);
+        _ref.invalidate(pendingDispatchQueueProvider);
+        if (state.isEditing && state.id != null) {
+          _ref.invalidate(deliveryDetailProvider(state.id!));
+        } else if (saved.id > 0) {
+          _ref.invalidate(deliveryDetailProvider(saved.id));
+        }
+        return true;
+      },
+      failure: (failure) {
+        state = state.copyWith(formStatus: DeliveryFormStatus.error, failure: failure);
+        return false;
+      },
+    );
+  }
+
+  Future<bool> deleteDelivery(int id) async {
+    state = state.copyWith(formStatus: DeliveryFormStatus.submitting, failure: null);
+    final result = await _repository.deleteDelivery(id);
+    return result.when(
       success: (_) {
         state = state.copyWith(formStatus: DeliveryFormStatus.success);
         _ref.invalidate(deliveryListProvider);
+        _ref.invalidate(deliveryDetailProvider(id));
         _ref.invalidate(pendingDispatchQueueProvider);
         return true;
       },

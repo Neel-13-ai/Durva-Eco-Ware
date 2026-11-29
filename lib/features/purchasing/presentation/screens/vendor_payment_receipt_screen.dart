@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -71,22 +72,11 @@ class VendorPaymentReceiptScreen extends ConsumerWidget {
     final purchases = ref.watch(purchasesListProvider).valueOrNull;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Payment Voucher', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            if (paymentAsync.valueOrNull?.paymentNumber.isNotEmpty == true)
-              Text(
-                paymentAsync.valueOrNull!.paymentNumber,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal, color: Colors.white70),
-              ),
-          ],
-        ),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: 'Payment Voucher',
+        subtitle: paymentAsync.valueOrNull?.paymentNumber.isNotEmpty == true
+            ? paymentAsync.valueOrNull!.paymentNumber
+            : null,
       ),
       backgroundColor: const Color(0xFFF7F9FA),
       body: RefreshIndicator(
@@ -231,9 +221,17 @@ class VendorPaymentReceiptScreen extends ConsumerWidget {
   Widget _buildRow(String label, String value) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
-        Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+          ),
+        ),
       ],
     );
   }

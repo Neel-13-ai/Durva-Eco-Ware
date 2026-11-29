@@ -153,9 +153,21 @@ ThemeData buildAppTheme() {
     // App Bar Theme
     appBarTheme: const AppBarTheme(
       backgroundColor: BrandColors.primary,
-      foregroundColor: Colors.white,
+      foregroundColor: BrandColors.onPrimary,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
       elevation: 0,
       centerTitle: false,
+      toolbarHeight: kToolbarHeight,
+      iconTheme: IconThemeData(color: BrandColors.onPrimary, size: 22),
+      actionsIconTheme: IconThemeData(color: BrandColors.onPrimary, size: 22),
+      titleTextStyle: TextStyle(
+        fontSize: FontSizes.subtitle,
+        fontWeight: FontWeight.w600,
+        color: BrandColors.onPrimary,
+        letterSpacing: -0.2,
+        height: 1.2,
+      ),
     ),
 
     textTheme: const TextTheme(

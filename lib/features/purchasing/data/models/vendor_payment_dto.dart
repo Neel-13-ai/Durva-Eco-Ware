@@ -56,6 +56,22 @@ class VendorPaymentDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      'paymentNumber': (paymentNumber.isNotEmpty && !paymentNumber.startsWith('AUTO'))
+          ? paymentNumber
+          : 'VP-${DateTime.now().millisecondsSinceEpoch}',
+      'supplierId': supplierId,
+      'purchaseId': purchaseId,
+      'paymentDate': paymentDate.toIso8601String(),
+      'amount': amount,
+      'paymentMethodId': paymentMethodId,
+      if (referenceNo != null && referenceNo!.isNotEmpty) 'referenceNo': referenceNo,
+      if (notes != null && notes!.isNotEmpty) 'notes': notes,
+      if (!isUpdate) 'createdBy': 1,
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       if (id > 0) 'id': id,

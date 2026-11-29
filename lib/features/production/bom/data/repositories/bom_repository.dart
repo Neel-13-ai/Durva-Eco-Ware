@@ -12,6 +12,21 @@ class BomRepository {
   final Map<int, BomHeaderDto> _cachedOverrides = {};
   final Set<int> _deletedIds = {};
 
+  String _extractErrorMessage(String body, int statusCode) {
+    try {
+      final decoded = jsonDecode(body);
+      if (decoded is Map<String, dynamic>) {
+        final msg = decoded['message'] ?? decoded['error'] ?? decoded['title'];
+        if (msg is String && msg.trim().isNotEmpty) {
+          return msg.trim();
+        }
+      }
+    } catch (_) {}
+    return body.trim().isNotEmpty && body.length < 200
+        ? body.trim()
+        : 'Request failed ($statusCode)';
+  }
+
   Future<Result<List<BomHeaderDto>>> getAll({
     bool includeInactive = false,
     int? finishedProductId,
@@ -50,9 +65,14 @@ class BomRepository {
 
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(ServerFailure(500, e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -91,9 +111,14 @@ class BomRepository {
         }
         return Success(_cachedOverrides[id] ?? bom);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(ServerFailure(500, e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -119,9 +144,14 @@ class BomRepository {
         final items = list.map((e) => BomDetailDto.fromJson(e as Map<String, dynamic>)).toList();
         return Success(items);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(ServerFailure(500, e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -136,57 +166,157 @@ class BomRepository {
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
+        final dynamic decoded =
+            response.body.isNotEmpty ? jsonDecode(response.body) : null;
+        var created = bom;
         if (decoded is Map<String, dynamic>) {
           if (decoded.containsKey('id') && !decoded.containsKey('bomCode')) {
-            final created = bom.copyWith(id: decoded['id'] as int?);
-            if (created.id > 0) _cachedOverrides[created.id] = created;
-            return Success(created);
+            created = bom.copyWith(id: decoded['id'] as int?);
+          } else {
+            final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
+                ? decoded['data'] as Map<String, dynamic>
+                : decoded;
+            created = BomHeaderDto.fromJson(data);
           }
-          final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
-              ? decoded['data'] as Map<String, dynamic>
-              : decoded;
-          final created = BomHeaderDto.fromJson(data);
-          if (created.id > 0) _cachedOverrides[created.id] = created;
-          return Success(created);
         }
-        return Success(bom);
+
+        // Post child raw material components via /api/bom-details
+        if (created.items.isEmpty && bom.items.isNotEmpty && created.id > 0) {
+          final createdItems = <BomDetailDto>[];
+          for (final item in bom.items) {
+            final detailPayload = item.copyWith(id: 0, bomId: created.id).toApiJson();
+            final detailRes = await _client.invokeAPI(
+              ApiEndpoints.bomDetails,
+              'POST',
+              {'Content-Type': 'application/json'},
+              jsonEncode(detailPayload),
+            );
+            if (detailRes.statusCode >= 200 && detailRes.statusCode < 300) {
+              if (detailRes.body.isNotEmpty) {
+                final dynamic detailDecoded = jsonDecode(detailRes.body);
+                if (detailDecoded is Map<String, dynamic>) {
+                  final detailData = detailDecoded.containsKey('data') &&
+                          detailDecoded['data'] is Map<String, dynamic>
+                      ? detailDecoded['data'] as Map<String, dynamic>
+                      : detailDecoded;
+                  createdItems.add(BomDetailDto.fromJson(detailData));
+                  continue;
+                }
+              }
+              createdItems.add(item.copyWith(bomId: created.id));
+            } else {
+              return Err(
+                ServerFailure(
+                  detailRes.statusCode,
+                  _extractErrorMessage(detailRes.body, detailRes.statusCode),
+                ),
+              );
+            }
+          }
+          created = created.copyWith(items: createdItems);
+        }
+
+        if (created.id > 0) _cachedOverrides[created.id] = created;
+        return Success(created);
       }
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(ServerFailure(500, e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
   Future<Result<BomHeaderDto>> update(int id, BomHeaderDto bom) async {
     try {
       final endpoint = ApiEndpoints.update(ApiEndpoints.bomHeaders, id);
-      final response = await _client.invokeAPI(endpoint, 'POST',
+      final response = await _client.invokeAPI(
+        endpoint,
+        'POST',
         {'Content-Type': 'application/json'},
         jsonEncode(bom.toApiJson(isUpdate: true)),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final dynamic decoded = jsonDecode(response.body);
-        final data = decoded is Map<String, dynamic>
-            ? (decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
+        var updated = bom.copyWith(id: id);
+        if (response.body.trim().isNotEmpty) {
+          final dynamic decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            final data = decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>
                 ? decoded['data'] as Map<String, dynamic>
-                : decoded)
-            : <String, dynamic>{};
-        final updated = BomHeaderDto.fromJson(data);
+                : (decoded.containsKey('bomCode') || decoded.containsKey('BOMCode'))
+                    ? decoded
+                    : null;
+            if (data != null) {
+              updated = BomHeaderDto.fromJson(data);
+            }
+          }
+        }
+
+        // Sync child components via /api/bom-details
+        final existingRes = await getDetails(id);
+        final existingIds = <int>{};
+        if (existingRes.isSuccess) {
+          for (final d in existingRes.dataOrNull ?? <BomDetailDto>[]) {
+            if (d.id > 0) existingIds.add(d.id);
+          }
+        }
+        final retainedIds = bom.items.where((i) => i.id > 0).map((i) => i.id).toSet();
+        for (final removedId in existingIds.difference(retainedIds)) {
+          final delRes = await _client.invokeAPI(
+            ApiEndpoints.delete(ApiEndpoints.bomDetails, removedId),
+            'POST',
+            {'Content-Type': 'application/json'},
+            '{}',
+          );
+          if (delRes.statusCode < 200 || delRes.statusCode >= 300) {
+            return Err(
+              ServerFailure(
+                delRes.statusCode,
+                _extractErrorMessage(delRes.body, delRes.statusCode),
+              ),
+            );
+          }
+        }
+
+        final syncedItems = <BomDetailDto>[];
+        for (final item in bom.items) {
+          final payload = item.copyWith(bomId: id).toApiJson(isUpdate: item.id > 0);
+          final detailRes = await _client.invokeAPI(
+            item.id > 0
+                ? ApiEndpoints.update(ApiEndpoints.bomDetails, item.id)
+                : ApiEndpoints.bomDetails,
+            'POST',
+            {'Content-Type': 'application/json'},
+            jsonEncode(payload),
+          );
+          if (detailRes.statusCode < 200 || detailRes.statusCode >= 300) {
+            return Err(
+              ServerFailure(
+                detailRes.statusCode,
+                _extractErrorMessage(detailRes.body, detailRes.statusCode),
+              ),
+            );
+          }
+          syncedItems.add(item.copyWith(bomId: id));
+        }
+
+        updated = updated.copyWith(items: syncedItems);
         _cachedOverrides[id] = updated;
         return Success(updated);
       }
 
-      // If IIS server blocks PUT with 405 (IIS WebDAV), maintain state in local cache
-      if (response.statusCode == 405 || response.statusCode == 404) {
-        _cachedOverrides[id] = bom;
-        return Success(bom);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(ServerFailure(500, e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 
@@ -196,7 +326,7 @@ class BomRepository {
         ApiEndpoints.delete(ApiEndpoints.bomHeaders, id),
         'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -205,16 +335,14 @@ class BomRepository {
         return const Success(true);
       }
 
-      // If IIS server blocks DELETE with 405, maintain state locally
-      if (response.statusCode == 405) {
-        _deletedIds.add(id);
-        _cachedOverrides.remove(id);
-        return const Success(true);
-      }
-
-      return Err(ServerFailure(response.statusCode, response.body));
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
     } catch (e) {
-      return Err(ServerFailure(500, e.toString()));
+      return Err(Failure.fromException(e));
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,12 +91,7 @@ class SequenceScreen extends ConsumerWidget {
     final sequencesAsync = ref.watch(sequencesListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Document Sequences'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
+      appBar: const AppTopBar(title: 'Document Sequences'),
       backgroundColor: const Color(0xFFF7F9FA),
       body: RefreshIndicator(
         color: BrandColors.primary,

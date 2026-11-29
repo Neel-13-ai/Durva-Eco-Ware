@@ -1,3 +1,4 @@
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,20 +18,16 @@ class ProductionOrderListScreen extends ConsumerWidget {
     final statusFilter = ref.watch(productionStatusFilterProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Production & Manufacturing'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: 'Production & Manufacturing',
+        actions: [
+          AppTopBarAddAction(
+            tooltip: 'New Production Run',
+            onPressed: () => context.push('/production/new'),
+          ),
+        ],
       ),
-      backgroundColor: const Color(0xFFF7F9FA),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: null,
-        onPressed: () => context.push('/production/new'),
-        backgroundColor: BrandColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('New Production Run', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-      ),
+      backgroundColor: SemanticColors.background,
       body: Column(
         children: [
           // Filter Chips

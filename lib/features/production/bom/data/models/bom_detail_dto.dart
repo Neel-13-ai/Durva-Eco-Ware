@@ -50,6 +50,17 @@ class BomDetailDto {
     );
   }
 
+  Map<String, dynamic> toApiJson({bool isUpdate = false}) {
+    return {
+      if (bomId > 0) 'bomId': bomId,
+      'rawMaterialId': rawMaterialId,
+      'quantityRequired': quantityRequired,
+      'scrapPercent': scrapPercent,
+      'unitCost': unitCost,
+      if (notes != null && notes!.trim().isNotEmpty) 'notes': notes!.trim(),
+    };
+  }
+
   Map<String, dynamic> toJson() {
     return {
       'id': id,

@@ -7,13 +7,14 @@ enum WasteFormStatus { initial, submitting, success, error }
 
 class WasteFormState {
   const WasteFormState({
+    this.id,
     this.wasteNumber = '',
     required this.wasteDate,
     this.warehouseId = 0,
     this.productId = 0,
     this.productName,
     this.wasteReasonId = 0,
-    this.quantity = 1.0,
+    this.quantity = 10.0,
     this.unitCost = 0.0,
     this.disposalMethod = DisposalMethod.recycled,
     this.productionOrderId,
@@ -23,6 +24,7 @@ class WasteFormState {
     this.errorMessage,
   });
 
+  final int? id;
   final String wasteNumber;
   final DateTime wasteDate;
   final int warehouseId;
@@ -38,9 +40,11 @@ class WasteFormState {
   final WasteFormStatus formStatus;
   final String? errorMessage;
 
+  bool get isEditing => id != null && id! > 0;
   double get totalLossAmount => quantity * unitCost;
 
   WasteFormState copyWith({
+    int? id,
     String? wasteNumber,
     DateTime? wasteDate,
     int? warehouseId,
@@ -57,6 +61,7 @@ class WasteFormState {
     String? errorMessage,
   }) {
     return WasteFormState(
+      id: id ?? this.id,
       wasteNumber: wasteNumber ?? this.wasteNumber,
       wasteDate: wasteDate ?? this.wasteDate,
       warehouseId: warehouseId ?? this.warehouseId,
@@ -84,11 +89,29 @@ class WasteEntryFormController extends StateNotifier<WasteFormState> {
 
   final Ref _ref;
 
-  void initialize() {
-    state = WasteFormState(
-      wasteDate: DateTime.now(),
-      wasteNumber: 'WST-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}',
-    );
+  void initialize([WasteEntryDto? existing]) {
+    if (existing != null) {
+      state = WasteFormState(
+        id: existing.id,
+        wasteNumber: existing.wasteNumber,
+        wasteDate: existing.wasteDate,
+        warehouseId: existing.warehouseId,
+        productId: existing.productId,
+        productName: existing.productName,
+        wasteReasonId: existing.wasteReasonId,
+        quantity: existing.quantity,
+        unitCost: existing.unitCost,
+        disposalMethod: existing.disposalMethod,
+        productionOrderId: existing.productionOrderId,
+        batchNo: existing.batchNo,
+        notes: existing.notes,
+      );
+    } else {
+      state = WasteFormState(
+        wasteDate: DateTime.now(),
+        wasteNumber: 'WST-${DateTime.now().year}-${DateTime.now().millisecondsSinceEpoch % 10000}',
+      );
+    }
   }
 
   void setWarehouseId(int id) => state = state.copyWith(warehouseId: id);
@@ -122,7 +145,7 @@ class WasteEntryFormController extends StateNotifier<WasteFormState> {
     state = state.copyWith(formStatus: WasteFormStatus.submitting);
 
     final entry = WasteEntryDto(
-      id: 0,
+      id: state.id ?? 0,
       wasteNumber: state.wasteNumber,
       wasteDate: state.wasteDate,
       warehouseId: state.warehouseId,
@@ -138,7 +161,16 @@ class WasteEntryFormController extends StateNotifier<WasteFormState> {
     );
 
     final repo = _ref.read(wasteRepositoryProvider);
-    final result = await repo.createEntry(entry);
+    final result = state.isEditing
+        ? await repo.updateEntry(state.id!, entry)
+        : await repo.createEntry(entry);
+    if (!mounted) {
+      if (result.isSuccess) {
+        _ref.invalidate(wasteEntriesListProvider);
+        _ref.invalidate(stockBalancesListProvider);
+      }
+      return result.isSuccess;
+    }
 
     return result.when(
       success: (_) {

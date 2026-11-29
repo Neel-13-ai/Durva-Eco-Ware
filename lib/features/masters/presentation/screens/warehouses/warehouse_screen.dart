@@ -2,6 +2,7 @@ import 'package:durvaeco/app/theme/tokens.dart';
 import 'package:durvaeco/features/masters/application/controllers/master_form_controllers.dart';
 import 'package:durvaeco/features/masters/application/providers/master_providers.dart';
 import 'package:durvaeco/features/masters/data/models/warehouse_dto.dart';
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -88,31 +89,12 @@ class WarehouseScreen extends ConsumerWidget {
     final warehousesAsync = ref.watch(warehousesListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Warehouses & Locations'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: BrandColors.onPrimary,
-        elevation: 0,
+      appBar: AppTopBar(
+        title: 'Warehouses & Locations',
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: Spacing.xs),
-            child: IconButton(
-              onPressed: () => _showWarehouseSheet(context),
-              tooltip: 'Add Warehouse',
-              icon: Container(
-                width: 28,
-                height: 28,
-                decoration: const BoxDecoration(
-                  color: BrandColors.onPrimary,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.add,
-                  size: 18,
-                  color: BrandColors.primary,
-                ),
-              ),
-            ),
+          AppTopBarAddAction(
+            onPressed: () => _showWarehouseSheet(context),
+            tooltip: 'Add Warehouse',
           ),
         ],
       ),
