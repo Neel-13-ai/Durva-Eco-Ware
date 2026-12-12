@@ -147,12 +147,28 @@ class _CustomerPaymentFormScreenState
 
     setState(() => _isSubmitting = false);
 
-    result.when(
-      success: (_) {
+    await result.when(
+      success: (_) async {
+        // Sync Sale's paymentStatus on backend so invoice reflects PAID / PARTIALLY_PAID
+        final saleId = _selectedSaleId!;
+        final saleRes = await ref.read(salesRepositoryProvider).getById(saleId);
+        final allPaysRes = await repo.getAll(saleId: saleId);
+        final saleObj = saleRes.dataOrNull;
+        if (saleObj != null) {
+          final totalPaid = (allPaysRes.dataOrNull ?? const <CustomerPaymentDto>[])
+              .where((p) => p.saleId == saleId)
+              .fold<double>(0.0, (s, p) => s + p.amount);
+          final nextPayStatus = (saleObj.totalAmount > 0 && totalPaid >= saleObj.totalAmount - 0.01)
+              ? 'PAID'
+              : (totalPaid > 0 ? 'PARTIALLY_PAID' : 'PENDING');
+          await ref.read(salesRepositoryProvider).updatePaymentStatus(saleId, nextPayStatus);
+        }
+        if (!mounted) return;
+
         ref.invalidate(allCustomerPaymentsProvider);
         ref.invalidate(salesListProvider);
-        ref.invalidate(saleDetailProvider(_selectedSaleId!));
-        ref.invalidate(salePaymentsProvider(_selectedSaleId!));
+        ref.invalidate(saleDetailProvider(saleId));
+        ref.invalidate(salePaymentsProvider(saleId));
         ref.invalidate(customerPaymentsProvider(_selectedCustomerId));
         if (_isEditing) {
           ref.invalidate(customerPaymentDetailProvider(widget.existingPayment!.id));

@@ -22,6 +22,39 @@ class DeliveryDetailScreen extends ConsumerWidget {
   String _formatDate(DateTime dt) =>
       '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
+  Future<void> _updateDeliveryStatus(
+    BuildContext context,
+    WidgetRef ref,
+    String nextStatus,
+    String successMessage,
+  ) async {
+    final ok = await ref
+        .read(deliveryFormControllerProvider.notifier)
+        .submitStatusUpdate(deliveryId, nextStatus);
+    if (!context.mounted) return;
+
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(successMessage),
+          backgroundColor: SemanticColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } else {
+      final failure = ref.read(deliveryFormControllerProvider).failure;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to update delivery: ${failure?.message ?? "Unknown error"}',
+          ),
+          backgroundColor: SemanticColors.danger,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _confirmDelete(
     BuildContext context,
     WidgetRef ref,
@@ -173,7 +206,9 @@ class DeliveryDetailScreen extends ConsumerWidget {
                 data: _buildContent,
               ),
       ),
-      bottomNavigationBar: delivery == null
+      bottomNavigationBar: delivery == null ||
+              delivery.status == 'DELIVERED' ||
+              delivery.status == 'CANCELLED'
           ? null
           : SafeArea(
               child: Container(
@@ -187,35 +222,102 @@ class DeliveryDetailScreen extends ConsumerWidget {
                   color: SemanticColors.surface,
                   border: Border(top: BorderSide(color: SemanticColors.border)),
                 ),
-                child: SizedBox(
-                  height: 48,
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: isSubmitting
-                        ? null
-                        : () => _confirmDelete(context, ref, delivery),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: SemanticColors.danger,
-                      side: const BorderSide(color: SemanticColors.danger),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(Radii.md),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: isSubmitting
+                              ? null
+                              : () => _confirmDelete(context, ref, delivery),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: SemanticColors.danger,
+                            side: const BorderSide(color: SemanticColors.danger),
+                            padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(Radii.md),
+                            ),
+                          ),
+                          icon: const Icon(Icons.delete_outline, size: 18),
+                          label: const Text(
+                            'Cancel Delivery',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          ),
+                        ),
                       ),
                     ),
-                    icon: isSubmitting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: SemanticColors.danger,
+                    if (delivery.status == 'DRAFT' ||
+                        delivery.status == 'DISPATCHED') ...[
+                      const SizedBox(width: Spacing.sm),
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: FilledButton.icon(
+                            onPressed: isSubmitting
+                                ? null
+                                : () {
+                                    if (delivery.status == 'DRAFT') {
+                                      _updateDeliveryStatus(
+                                        context,
+                                        ref,
+                                        'DISPATCHED',
+                                        'Delivery marked as Dispatched!',
+                                      );
+                                    } else {
+                                      _updateDeliveryStatus(
+                                        context,
+                                        ref,
+                                        'DELIVERED',
+                                        'Delivery marked as Delivered!',
+                                      );
+                                    }
+                                  },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: delivery.status == 'DRAFT'
+                                  ? SemanticColors.info
+                                  : BrandColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(Radii.md),
+                              ),
                             ),
-                          )
-                        : const Icon(Icons.delete_outline, size: 20),
-                    label: const Text(
-                      'Cancel Delivery',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
+                            icon: isSubmitting
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : Icon(
+                                    delivery.status == 'DRAFT'
+                                        ? Icons.local_shipping_outlined
+                                        : Icons.check_circle_outline,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              isSubmitting
+                                  ? 'Updating...'
+                                  : (delivery.status == 'DRAFT'
+                                      ? 'Mark Dispatched'
+                                      : 'Mark Delivered'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),

@@ -280,6 +280,63 @@ class PurchaseRepository {
     }
   }
 
+  /// Updates PO line received quantities and overall PO status after a GRN is confirmed.
+  Future<Result<bool>> recordGrnReceipt(
+    int purchaseId,
+    Map<int, double> acceptedByProductId,
+  ) async {
+    try {
+      final getRes = await getById(purchaseId);
+      if (!getRes.isSuccess || getRes.dataOrNull == null) {
+        return updateStatus(purchaseId, PurchaseStatus.received);
+      }
+
+      final current = getRes.dataOrNull!;
+      final updatedItems = <PurchaseDetailDto>[];
+
+      for (final item in current.items) {
+        final added = acceptedByProductId[item.productId] ?? 0.0;
+        final newRecv = item.receivedQuantity + added;
+        final updatedItem = item.copyWith(receivedQuantity: newRecv);
+        updatedItems.add(updatedItem);
+
+        if (added > 0 && item.id > 0) {
+          try {
+            await _client.invokeAPI(
+              ApiEndpoints.update(ApiEndpoints.purchaseDetails, item.id),
+              'POST',
+              {'Content-Type': 'application/json'},
+              jsonEncode({
+                'purchaseId': purchaseId,
+                'productId': item.productId,
+                'quantity': item.quantity,
+                'unitCost': item.unitCost,
+                'discount': item.discount,
+                'tax': item.tax,
+                'receivedQuantity': newRecv,
+              }),
+            );
+          } catch (_) {}
+        }
+      }
+
+      final allReceived = updatedItems.isNotEmpty &&
+          updatedItems.every((i) => i.receivedQuantity >= i.quantity - 0.001);
+      final nextStatus =
+          allReceived ? PurchaseStatus.received : PurchaseStatus.partiallyReceived;
+
+      final updatedPo = current.copyWith(
+        status: nextStatus,
+        items: updatedItems,
+      );
+      await update(purchaseId, updatedPo);
+      _cachedOverrides[purchaseId] = updatedPo;
+      return const Success(true);
+    } catch (e) {
+      return Err(UnknownFailure(e.toString()));
+    }
+  }
+
   Future<Result<bool>> delete(int id) async {
     try {
       // Attempt live DELETE on server

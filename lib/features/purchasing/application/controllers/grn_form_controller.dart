@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:durvaeco/core/error/failure.dart';
+import 'package:durvaeco/features/inventory/application/providers/inventory_providers.dart';
+import 'package:durvaeco/features/inventory/data/models/stock_adjustment_request.dart';
+import 'package:durvaeco/features/inventory/data/models/stock_balance_dto.dart';
 import '../../data/models/goods_receipt_detail_dto.dart';
 import '../../data/models/goods_receipt_dto.dart';
 import '../../data/models/purchase_dto.dart';
@@ -147,14 +150,80 @@ class GRNFormController extends StateNotifier<GRNFormState> {
 
     final result = await _repo.create(dto);
     return result.when(
-      success: (_) {
-        state = state.copyWith(isLoading: false);
-        _ref.invalidate(goodsReceiptsListProvider);
-        _ref.invalidate(purchasesListProvider);
+      success: (createdGrn) async {
+        final acceptedByProduct = <int, double>{};
+        for (final item in state.items) {
+          if (item.acceptedQuantity > 0 && item.productId > 0) {
+            acceptedByProduct[item.productId] =
+                (acceptedByProduct[item.productId] ?? 0.0) + item.acceptedQuantity;
+          }
+        }
+
+        // Inward accepted quantities into Inventory stock
+        if (state.warehouseId > 0 && acceptedByProduct.isNotEmpty) {
+          final invRepo = _ref.read(inventoryRepositoryProvider);
+          final preBalancesRes = await invRepo.listStockBalances(warehouseId: state.warehouseId);
+          final preBalances = preBalancesRes.dataOrNull ?? <StockBalanceDto>[];
+
+          for (final item in state.items) {
+            final accepted = item.acceptedQuantity;
+            if (accepted <= 0 || item.productId <= 0) continue;
+
+            final prevBalance = preBalances
+                .where((b) => b.productId == item.productId && b.warehouseId == state.warehouseId)
+                .firstOrNull;
+            final prevQty = prevBalance?.quantity ?? 0.0;
+
+            await invRepo.adjustStock(
+              StockAdjustmentRequest(
+                productId: item.productId,
+                warehouseId: state.warehouseId,
+                mode: AdjustmentMode.increase,
+                quantity: accepted,
+                reason: 'GRN Inward',
+                unitCost: item.unitCost,
+                notes: 'GRN ${createdGrn.grnNumber} (PO ${state.purchaseNumber})',
+              ),
+            );
+
+            // Ensure StockBalances reflects the inward if backend didn't auto-update it
+            final postBalancesRes = await invRepo.listStockBalances(warehouseId: state.warehouseId);
+            final postBalances = postBalancesRes.dataOrNull ?? <StockBalanceDto>[];
+            final postBalance = postBalances
+                .where((b) => b.productId == item.productId && b.warehouseId == state.warehouseId)
+                .firstOrNull;
+            final postQty = postBalance?.quantity ?? 0.0;
+
+            if (postBalance == null) {
+              await invRepo.createStockBalance({
+                'productId': item.productId,
+                'warehouseId': state.warehouseId,
+                'quantity': accepted,
+                'averageCost': item.unitCost,
+              });
+            } else if (postQty < prevQty + accepted - 0.001) {
+              await invRepo.updateStockBalance(postBalance.id, {
+                'productId': item.productId,
+                'warehouseId': state.warehouseId,
+                'quantity': prevQty + accepted,
+                'averageCost': item.unitCost > 0 ? item.unitCost : postBalance.averageCost,
+              });
+            }
+          }
+        }
+
         if (state.purchaseId > 0) {
-          _ref.read(purchaseRepositoryProvider).updateStatus(state.purchaseId, PurchaseStatus.received);
+          await _ref
+              .read(purchaseRepositoryProvider)
+              .recordGrnReceipt(state.purchaseId, acceptedByProduct);
           _ref.invalidate(purchaseDetailProvider(state.purchaseId));
         }
+
+        _ref.invalidate(goodsReceiptsListProvider);
+        _ref.invalidate(purchasesListProvider);
+        _ref.invalidate(stockBalancesListProvider);
+        _ref.invalidate(stockTransactionsListProvider);
+        state = state.copyWith(isLoading: false);
         return true;
       },
       failure: (f) {

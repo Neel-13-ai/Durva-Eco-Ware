@@ -68,17 +68,13 @@ class HomeScreen extends ConsumerWidget {
                     Expanded(
                       child: Row(
                         children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFE8F5E9),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(
-                              Icons.eco,
-                              color: Color(0xFF2E7D32),
-                              size: 24,
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.asset(
+                              'assets/images/durva_logo.png',
+                              width: 36,
+                              height: 36,
+                              fit: BoxFit.cover,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -504,13 +500,14 @@ class HomeScreen extends ConsumerWidget {
                   ),
                   child: Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF2E7D32).withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset(
+                          'assets/images/durva_logo.png',
+                          width: 32,
+                          height: 32,
+                          fit: BoxFit.cover,
                         ),
-                        child: const Icon(Icons.eco, color: Color(0xFF2E7D32), size: 20),
                       ),
                       const SizedBox(width: 12),
                       const Expanded(

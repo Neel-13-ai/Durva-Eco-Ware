@@ -133,9 +133,9 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
         ));
 
   void initForCreate() {
-    state = DeliveryFormState(
+        state = DeliveryFormState(
       deliveryDate: DateTime.now(),
-      deliveryNumber: '',
+      deliveryNumber: 'DEL-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
     );
   }
 
@@ -285,10 +285,10 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
       await _loadSaleItems(state.saleId);
     }
 
-    if (state.saleId <= 0 || state.customerId <= 0 || state.items.isEmpty) {
+    if (state.saleId <= 0 || state.customerId <= 0) {
       state = state.copyWith(
         formStatus: DeliveryFormStatus.error,
-        failure: const ValidationFailure('Sales Order, Customer, and line items are required.'),
+        failure: const ValidationFailure('Sales Order and Customer are required.'),
       );
       return false;
     }
@@ -310,6 +310,24 @@ class DeliveryFormController extends StateNotifier<DeliveryFormState> {
         } else if (saved.id > 0) {
           _ref.invalidate(deliveryDetailProvider(saved.id));
         }
+        return true;
+      },
+      failure: (failure) {
+        state = state.copyWith(formStatus: DeliveryFormStatus.error, failure: failure);
+        return false;
+      },
+    );
+  }
+
+  Future<bool> submitStatusUpdate(int id, String newStatus) async {
+    state = state.copyWith(formStatus: DeliveryFormStatus.submitting, failure: null);
+    final result = await _repository.updateStatus(id, newStatus);
+    return result.when(
+      success: (_) {
+        state = state.copyWith(formStatus: DeliveryFormStatus.success);
+        _ref.invalidate(deliveryListProvider);
+        _ref.invalidate(deliveryDetailProvider(id));
+        _ref.invalidate(pendingDispatchQueueProvider);
         return true;
       },
       failure: (failure) {
