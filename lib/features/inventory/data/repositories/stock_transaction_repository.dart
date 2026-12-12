@@ -121,7 +121,7 @@ class StockTransactionRepository {
       final response = await _client.invokeAPI(
         ApiEndpoints.delete(ApiEndpoints.stockTransactions, id), 'POST',
         {'Content-Type': 'application/json'},
-        null,
+        '{}',
       );
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return const Success(true);

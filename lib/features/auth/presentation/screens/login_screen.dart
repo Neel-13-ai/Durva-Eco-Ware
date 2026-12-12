@@ -194,22 +194,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                               width: 68,
                               height: 68,
                               decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [Color(0xFF2E7D32), Color(0xFF1B5E20)],
-                                ),
-                                shape: BoxShape.circle,
+                                borderRadius: BorderRadius.circular(18),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: const Color(0xFF1B5E20).withValues(alpha: 0.35),
+                                    color: const Color(0xFF1B5E20).withValues(alpha: 0.25),
                                     blurRadius: 16,
                                     offset: const Offset(0, 6),
                                   ),
                                 ],
                               ),
-                              child: const Center(
-                                child: Icon(Icons.eco_rounded, color: Colors.white, size: 38),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(18),
+                                child: Image.asset(
+                                  'assets/images/durva_logo.png',
+                                  width: 68,
+                                  height: 68,
+                                  fit: BoxFit.cover,
+                                ),
                               ),
                             ),
                           ),

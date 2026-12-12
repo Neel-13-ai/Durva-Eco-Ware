@@ -91,7 +91,34 @@ class ProductionRepository {
                 ? decoded['data'] as Map<String, dynamic>
                 : decoded)
             : <String, dynamic>{};
-        return Success(ProductionOrderDto.fromJson(data));
+        var order = ProductionOrderDto.fromJson(data);
+        if (order.outputs.isEmpty) {
+          try {
+            final outRes = await _client.invokeAPI(
+              '${ApiEndpoints.productionOutputs}?productionOrderId=$id',
+              'GET',
+              {'Content-Type': 'application/json'},
+              null,
+            );
+            if (outRes.statusCode >= 200 && outRes.statusCode < 300) {
+              final dynamic outDecoded = jsonDecode(outRes.body);
+              final List<dynamic> outList = outDecoded is List
+                  ? outDecoded
+                  : (outDecoded is Map<String, dynamic> && outDecoded['data'] is List)
+                      ? outDecoded['data'] as List<dynamic>
+                      : [];
+              final matchedOutputs = outList
+                  .whereType<Map<String, dynamic>>()
+                  .map(ProductionOutputDto.fromJson)
+                  .where((o) => o.productionOrderId == id)
+                  .toList();
+              if (matchedOutputs.isNotEmpty) {
+                order = order.copyWith(outputs: matchedOutputs);
+              }
+            }
+          } catch (_) {}
+        }
+        return Success(order);
       }
       return Err(
         ServerFailure(

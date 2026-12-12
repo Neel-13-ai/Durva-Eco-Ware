@@ -99,6 +99,7 @@ class InventoryRepository {
         'unitCost': request.unitCost,
         'notes': '${request.reason}: ${request.notes ?? ""}',
         'transactionDate': DateTime.now().toIso8601String(),
+        'userId': 1,
       };
 
       final response = await _client.invokeAPI(

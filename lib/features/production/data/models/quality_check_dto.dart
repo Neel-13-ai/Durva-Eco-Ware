@@ -92,20 +92,15 @@ class QualityCheckDto {
 
   Map<String, dynamic> toJson() {
     return {
-      'id': id,
       'productionOrderId': productionOrderId,
       'productId': productId,
-      if (productName != null) 'productName': productName,
-      if (productCode != null) 'productCode': productCode,
       'batchNo': batchNo,
       'sampleQty': sampleQty,
       'passedQty': passedQty,
       'failedQty': failedQty,
       'result': result.toApiValue(),
-      if (checkedBy != null) 'checkedBy': checkedBy,
-      'checkDate': checkDate.toIso8601String(),
+      'checkedBy': int.tryParse(checkedBy ?? '') ?? 1,
       if (remarks != null) 'remarks': remarks,
-      'isActive': isActive,
     };
   }
 }

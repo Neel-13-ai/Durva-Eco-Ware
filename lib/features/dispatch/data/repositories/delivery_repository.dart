@@ -119,6 +119,7 @@ class DeliveryRepository {
                 final fetchedItems = dList
                     .whereType<Map<String, dynamic>>()
                     .map((e) => DeliveryDetailDto.fromJson(e))
+                    .where((d) => d.deliveryId == id || d.deliveryId == 0)
                     .toList();
                 delivery = DeliveryDto(
                   id: delivery.id,
@@ -289,6 +290,36 @@ class DeliveryRepository {
         }
         _cachedOverrides[id] = delivery;
         return Success(delivery);
+      }
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
+    } catch (e) {
+      return Err(Failure.fromException(e));
+    }
+  }
+
+  Future<Result<bool>> updateStatus(int id, String status) async {
+    try {
+      final nowIso = DateTime.now().toIso8601String();
+      final payload = <String, dynamic>{
+        'status': status,
+        if (status == 'DISPATCHED') 'dispatchDate': nowIso,
+        if (status == 'DELIVERED') 'deliveredDate': nowIso,
+      };
+      final response = await _client.invokeAPI(
+        ApiEndpoints.update(ApiEndpoints.deliveries, id),
+        'POST',
+        {'Content-Type': 'application/json'},
+        jsonEncode(payload),
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        _cachedOverrides.remove(id);
+        return const Success(true);
       }
       return Err(
         ServerFailure(

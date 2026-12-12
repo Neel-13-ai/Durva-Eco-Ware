@@ -116,6 +116,7 @@ class SalesRepository {
                 final fetchedItems = dList
                     .whereType<Map<String, dynamic>>()
                     .map((e) => SaleDetailDto.fromJson(e))
+                    .where((d) => d.saleId == id || d.saleId == 0)
                     .toList();
                 sale = SaleDto(
                   id: sale.id,
@@ -402,6 +403,28 @@ class SalesRepository {
             items: syncedItems,
           ),
         );
+      }
+      return Err(
+        ServerFailure(
+          response.statusCode,
+          _extractErrorMessage(response.body, response.statusCode),
+        ),
+      );
+    } catch (e) {
+      return Err(Failure.fromException(e));
+    }
+  }
+
+  Future<Result<bool>> updatePaymentStatus(int id, String paymentStatus) async {
+    try {
+      final response = await _client.invokeAPI(
+        ApiEndpoints.update(ApiEndpoints.sales, id),
+        'POST',
+        {'Content-Type': 'application/json'},
+        jsonEncode({'paymentStatus': paymentStatus}),
+      );
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return const Success(true);
       }
       return Err(
         ServerFailure(

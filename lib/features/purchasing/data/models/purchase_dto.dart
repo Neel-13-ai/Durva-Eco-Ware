@@ -125,7 +125,6 @@ class PurchaseDto {
         : 'PO-${DateTime.now().millisecondsSinceEpoch}';
 
     return {
-      if (isUpdate && id > 0) 'id': id,
       'purchaseNumber': poNum,
       'supplierId': supplierId,
       'warehouseId': warehouseId,

@@ -1,9 +1,10 @@
+import 'package:durvaeco/app/theme/tokens.dart';
+import 'package:durvaeco/features/inventory/application/providers/inventory_providers.dart';
+import 'package:durvaeco/features/inventory/data/models/stock_transaction_dto.dart';
+import 'package:durvaeco/shared/widgets/app_top_bar.dart';
 import 'package:durvaeco/shared/widgets/shimmer_loading.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:durvaeco/app/theme/tokens.dart';
-import 'package:durvaeco/features/inventory/data/models/stock_transaction_dto.dart';
-import 'package:durvaeco/features/inventory/application/providers/inventory_providers.dart';
 
 class StockMovementScreen extends ConsumerStatefulWidget {
   const StockMovementScreen({super.key});
@@ -27,57 +28,51 @@ class _StockMovementScreenState extends ConsumerState<StockMovementScreen> {
     final transactionsAsync = ref.watch(stockTransactionsListProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Stock Movement Ledger'),
-        backgroundColor: BrandColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 0,
-      ),
-      backgroundColor: const Color(0xFFF7F9FA),
+      appBar: const AppTopBar(title: 'Stock Movement Ledger'),
+      backgroundColor: SemanticColors.background,
       body: Column(
         children: [
-          // Filter Tabs
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: Spacing.md, vertical: Spacing.sm),
-            color: Colors.white,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _FilterChip(
-                    label: 'All Movements',
-                    isSelected: _selectedType == null,
-                    onSelected: () => _filterType(null),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Inward (+)',
-                    isSelected: _selectedType == StockTransactionType.inward,
-                    onSelected: () => _filterType(StockTransactionType.inward),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Outward (-)',
-                    isSelected: _selectedType == StockTransactionType.outward,
-                    onSelected: () => _filterType(StockTransactionType.outward),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Adjustments',
-                    isSelected: _selectedType == StockTransactionType.adjustment,
-                    onSelected: () => _filterType(StockTransactionType.adjustment),
-                  ),
-                  const SizedBox(width: 8),
-                  _FilterChip(
-                    label: 'Transfers',
-                    isSelected: _selectedType == StockTransactionType.transfer,
-                    onSelected: () => _filterType(StockTransactionType.transfer),
-                  ),
-                ],
-              ),
+          const SizedBox(height: Spacing.sm),
+          // Edge-to-edge Filter Chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+            child: Row(
+              children: [
+                _FilterChip(
+                  label: 'All',
+                  isSelected: _selectedType == null,
+                  onSelected: () => _filterType(null),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Inward (+)',
+                  isSelected: _selectedType == StockTransactionType.inward,
+                  onSelected: () => _filterType(StockTransactionType.inward),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Outward (-)',
+                  isSelected: _selectedType == StockTransactionType.outward,
+                  onSelected: () => _filterType(StockTransactionType.outward),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Adjustments',
+                  isSelected: _selectedType == StockTransactionType.adjustment,
+                  onSelected: () =>
+                      _filterType(StockTransactionType.adjustment),
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Transfers',
+                  isSelected: _selectedType == StockTransactionType.transfer,
+                  onSelected: () => _filterType(StockTransactionType.transfer),
+                ),
+              ],
             ),
           ),
-          const Divider(height: 1),
+          const SizedBox(height: Spacing.sm),
 
           // Transactions List
           Expanded(
@@ -158,13 +153,21 @@ class _FilterChip extends StatelessWidget {
     return ChoiceChip(
       label: Text(label),
       selected: isSelected,
-      onSelected: (_) => onSelected(),
-      selectedColor: BrandColors.primary.withValues(alpha: 0.15),
-      labelStyle: TextStyle(
-        color: isSelected ? BrandColors.primary : const Color(0xFF64748B),
-        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-        fontSize: 13,
+      showCheckmark: false,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      selectedColor: BrandColors.primary,
+      backgroundColor: SemanticColors.surface,
+      side: BorderSide(
+        color: isSelected ? BrandColors.primary : SemanticColors.border,
       ),
+      labelStyle: TextStyle(
+        color: isSelected ? Colors.white : SemanticColors.text,
+        fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+        fontSize: 12.5,
+      ),
+      onSelected: (_) => onSelected(),
     );
   }
 }
